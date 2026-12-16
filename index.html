@@ -61,6 +61,9 @@
   .acts{display:flex;gap:10px;padding:12px 16px calc(12px + env(safe-area-inset-bottom))}
   .acts button{flex:1}
   input[type=file]{display:none}
+  .seg{display:flex;background:var(--card);border-radius:14px;padding:4px;gap:4px}
+  .seg button{flex:1;border:0;border-radius:11px;padding:11px 6px;font:inherit;color:var(--mute);background:transparent}
+  .seg button.on{background:var(--ok);color:#06210f;font-weight:700}
 </style>
 </head>
 <body>
@@ -68,11 +71,12 @@
 <!-- 1. CHOOSE CROP -->
 <section id="s1" class="screen on">
   <h1>🌳 What are you counting?</h1>
-  <p class="sub">Pick the crop – counting starts straight away. <span id="status">Loading AI model…</span></p>
+  <p class="sub">Choose how to count, then tap the crop. <span id="status">Loading AI model…</span></p>
   <div class="crops" id="crops"></div>
   <div class="opts">
     <input id="block" type="text" placeholder="Block / tree / row name (optional)">
-    <label><input id="useFile" type="checkbox"> Test with a photo or video file instead of the camera</label>
+    <div class="seg"><button type="button" id="mCam" class="on">📹 Live camera</button><button type="button" id="mFile">🖼 Upload photo / video</button></div>
+    <input id="useFile" type="checkbox" style="display:none">
   </div>
 </section>
 
@@ -157,7 +161,7 @@ $('crops').innerHTML = Object.entries(CROPS).map(([k,c]) =>
   `<button class="crop" data-k="${k}"><span class="e">${c.emoji}</span><b>${c.name}</b><small>${c.note}</small></button>`).join('');
 
 /* ---------- state ---------- */
-let model=null, running=false, source=null, stream=null, facing='environment', imgEl=null, raf=0, lastRun=0;
+let lastUrl=null, model=null, running=false, source=null, stream=null, facing='environment', imgEl=null, raf=0, lastRun=0;
 let crop=null, tracks=[], nextId=1, total=0, peak=0, t0=0, timerId=0, pendingFileCrop=null;
 const AI_CLASSES = new Set(['orange','apple','banana']);
 
@@ -172,6 +176,8 @@ function labels(){
 ['conf','h1','h2','sat','val','area'].forEach(id => $(id).addEventListener('input', labels));
 function setPreset(p){ $('h1').value=p.h1;$('h2').value=p.h2;$('sat').value=p.sat;$('val').value=p.val;$('area').value=p.area; labels(); }
 
+function setMode(f){ $('useFile').checked=f; $('mFile').classList.toggle('on',f); $('mCam').classList.toggle('on',!f); }
+$('mCam').onclick=()=>setMode(false); $('mFile').onclick=()=>setMode(true);
 function show(id){ document.querySelectorAll('.screen').forEach(s => s.classList.toggle('on', s.id===id)); }
 
 /* ---------- flow ---------- */
@@ -183,7 +189,7 @@ $('crops').addEventListener('click', e => {
 });
 $('file').onchange = e => {
   const f = e.target.files[0]; if (!f || !pendingFileCrop) return;
-  const url = URL.createObjectURL(f), k = pendingFileCrop;
+  const url = URL.createObjectURL(f), k = pendingFileCrop; lastUrl = url;
   e.target.value = '';
   if (f.type.startsWith('video/')) startCounting(k, 'video', url);
   else { const im = new Image(); im.onload = () => { imgEl = im; startCounting(k, 'image'); }; im.src = url; }
@@ -230,7 +236,7 @@ $('finish').onclick = () => {
   const h = loadHist(); h.unshift(rec); saveHist(h.slice(0,30));
   showResult(rec, snap, h.slice(1));
 };
-$('again').onclick = () => startCounting(Object.keys(CROPS).find(k => CROPS[k]===crop), source==='video'?'camera':source==='image'?'camera':'camera');
+$('again').onclick = () => startCounting(Object.keys(CROPS).find(k => CROPS[k]===crop), source, lastUrl);
 $('newcrop').onclick = () => { $('status').textContent=model?'AI ready.':''; show('s1'); };
 
 function fmtDur(s){ return Math.floor(s/60)+'m '+String(s%60).padStart(2,'0')+'s'; }
