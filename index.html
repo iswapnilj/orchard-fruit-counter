@@ -176,7 +176,7 @@ $('crops').innerHTML = Object.entries(CROPS).map(([k,c]) =>
 
 /* ---------- state ---------- */
 let lastUrl=null, model=null, running=false, source=null, stream=null, facing='environment', imgEl=null, raf=0, lastRun=0;
-let crop=null, tracks=[], nextId=1, total=0, peak=0, t0=0, timerId=0, pendingFileCrop=null;
+let frozen=null, autoCount=0, crop=null, tracks=[], nextId=1, total=0, peak=0, t0=0, timerId=0, pendingFileCrop=null;
 const AI_CLASSES = new Set(['orange','apple','banana']);
 
 cocoSsd.load({base:'lite_mobilenet_v2'}).then(m => { model=m; $('status').textContent='AI ready.'; })
@@ -239,7 +239,7 @@ async function openCamera(){
 function closeStream(){ if(stream){stream.getTracks().forEach(t=>t.stop());stream=null;} vid.pause(); vid.srcObject=null; vid.removeAttribute('src'); }
 $('flip').onclick = async () => { facing = facing==='environment'?'user':'environment'; if(running&&source==='camera'){ try{await openCamera();}catch(e){} } };
 $('reset').onclick = () => { resetCount(); t0=Date.now(); };
-function resetCount(){ tracks=[]; nextId=1; total=0; peak=0; $('nTotal').textContent=0; $('nView').textContent=0; }
+function resetCount(){ frozen=null; autoCount=0; tracks=[]; nextId=1; total=0; peak=0; $('nTotal').textContent=0; $('nView').textContent=0; }
 
 /* ---------- saved records (IndexedDB: photo + count stay on this phone) ---------- */
 const DB={db:null,
@@ -254,13 +254,14 @@ let lastFile = null, current = null;
 
 $('finish').onclick = async () => {
   running=false; cancelAnimationFrame(raf); clearInterval(timerId);
+  if (frozen) total = frozen.length;
   const secs = Math.max(1, Math.round((Date.now()-t0)/1000));
   const snap = await toBlob(view,'image/jpeg',.85);          // photo with boxes drawn on it
   const orig = (source==='image' && lastFile) ? lastFile : null; // the untouched photo you uploaded
   closeStream(); imgEl = (source==='image') ? imgEl : null;
   const rec = {k:Object.keys(CROPS).find(x=>CROPS[x]===crop), crop:crop.name, emoji:crop.emoji, block:$('block').value.trim(), total, peak, secs,
     method:$('mode').value==='ai'?'AI model':'Colour', settings:{h1:+$('h1').value,h2:+$('h2').value,sat:+$('sat').value,val:+$('val').value,area:+$('area').value},
-    src:source, at:Date.now(), expected:null, snap, orig};
+    src:source, at:Date.now(), expected:null, snap, orig, auto: frozen?autoCount:null, added: frozen?frozen.filter(d=>d.manual).length:0, removed: frozen?Math.max(0,autoCount-(frozen.filter(d=>!d.manual).length)):0};
   await dbReady; await DB.put(rec);
   const all = await DB.all(); for (const old of all.slice(40)) await DB.del(old.id);   // keep latest 40
   showResult(rec, false);
@@ -276,7 +277,7 @@ async function showResult(r, fromHist){
   $('rTotal').textContent = r.total; $('rLabel').textContent = 'fruit counted';
   $('rDur').textContent = fmtDur(r.secs);
   $('rRate').textContent = r.src==='camera' && r.secs>=10 ? (r.total/r.secs*60).toFixed(1)+' /min' : '–';
-  $('rPeak').textContent = r.peak; $('rMethod').textContent = r.method;
+  $('rPeak').textContent = r.peak; $('rMethod').textContent = r.method + (r.auto!=null && (r.added||r.removed) ? ` (auto ${r.auto}, +${r.added} −${r.removed} corrected)` : '');
   if (r.url) URL.revokeObjectURL(r.url);
   r.url = URL.createObjectURL(r.snap); $('snap').src = r.url;
   $('expected').value = r.expected ?? ''; showAcc(r);
@@ -329,6 +330,15 @@ async function loop(t){
     const want = crop.aiClass ? new Set([crop.aiClass]) : AI_CLASSES;
     dets = res.filter(r=>want.has(r.class)).map(r=>({x:r.bbox[0],y:r.bbox[1],w:r.bbox[2],h:r.bbox[3]}));
   } else dets = colourDetect(W,H);
+  if (source==='image'){
+    if (!frozen){
+      frozen = dets.map(d=>({x:d.x,y:d.y,w:d.w,h:d.h,manual:false}));
+      autoCount = frozen.length; peak = frozen.length; running = false;   // stop: photo is now editable
+      $('mstat').textContent='Tap a wrong box to remove · tap empty spot to add';
+      $('tip').textContent='Tap a box = remove it · tap empty spot = add a missed fruit';
+    }
+    renderFrozen(); return;
+  }
   track(dets); draw(dets);
 }
 
@@ -374,6 +384,25 @@ function track(dets){
   peak=Math.max(peak,dets.length);
   $('nView').textContent=dets.length; $('nTotal').textContent=total;
 }
+function renderFrozen(){
+  vctx.drawImage(frame,0,0); total = frozen.length; peak = Math.max(peak,total);
+  vctx.lineWidth=Math.max(2,view.width/320); vctx.font=`bold ${Math.max(12,view.width/45)}px system-ui`;
+  frozen.forEach((d,i)=>{
+    vctx.strokeStyle = d.manual ? '#4aa8ff' : '#3ddc84'; vctx.strokeRect(d.x,d.y,d.w,d.h);
+    vctx.fillStyle = vctx.strokeStyle; vctx.fillText(String(i+1), d.x+2, Math.max(12,d.y-3));
+  });
+  $('nView').textContent = frozen.length; $('nTotal').textContent = frozen.length;
+}
+function editAt(px,py){
+  const hit = frozen.findIndex(d => px>=d.x&&px<=d.x+d.w&&py>=d.y&&py<=d.y+d.h);
+  if (hit>=0) frozen.splice(hit,1);
+  else {
+    const ws = frozen.map(d=>d.w).sort((a,b)=>a-b), hs = frozen.map(d=>d.h).sort((a,b)=>a-b);
+    const w = ws.length ? ws[ws.length>>1] : view.width/15, h = hs.length ? hs[hs.length>>1] : w;
+    frozen.push({x:px-w/2,y:py-h/2,w,h,manual:true});
+  }
+  renderFrozen();
+}
 function draw(dets){
   vctx.lineWidth=Math.max(2,view.width/320); vctx.font=`${Math.max(12,view.width/50)}px system-ui`;
   for(const d of dets){ const ok=d.track&&d.track.counted;
@@ -383,6 +412,9 @@ function draw(dets){
 
 /* ---------- tap to teach colour ---------- */
 view.addEventListener('click', e => {
+  if (source==='image' && frozen){
+    const r=view.getBoundingClientRect();
+    editAt((e.clientX-r.left)/r.width*view.width, (e.clientY-r.top)/r.height*view.height); return; }
   if ($('mode').value!=='color'||!running) return;
   const r=view.getBoundingClientRect();
   const x=Math.floor((e.clientX-r.left)/r.width*view.width), y=Math.floor((e.clientY-r.top)/r.height*view.height);
