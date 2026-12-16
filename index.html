@@ -57,7 +57,9 @@
   .kv b{font-size:20px}
   #snap{width:100%;border-radius:14px;margin-top:12px;display:block}
   .hist{margin:16px 0 8px;color:var(--mute);font-size:12px;text-transform:uppercase;letter-spacing:.06em}
-  .h{display:flex;justify-content:space-between;background:var(--card);border-radius:12px;padding:10px 12px;margin-bottom:6px;font-size:14px}
+  .h{cursor:pointer;display:flex;align-items:center;gap:10px;justify-content:space-between;background:var(--card);border-radius:12px;padding:10px 12px;margin-bottom:6px;font-size:14px}
+  .h img{width:44px;height:44px;object-fit:cover;border-radius:8px}
+  .h span{flex:1}
   .acts{display:flex;gap:10px;padding:12px 16px calc(12px + env(safe-area-inset-bottom))}
   .acts button{flex:1}
   input[type=file]{display:none}
@@ -129,8 +131,17 @@
       <div><span>Most in one view</span><b id="rPeak"></b></div>
       <div><span>Method</span><b id="rMethod"></b></div>
     </div>
-    <img id="snap" alt="Last frame">
-    <div class="hist">Previous counts</div>
+    <img id="snap" alt="Counted photo">
+    <div class="kv" style="grid-template-columns:1fr">
+      <div><span>Real count (optional – helps check accuracy)</span>
+        <input id="expected" type="number" inputmode="numeric" min="0" placeholder="How many are there really?" style="font:inherit;width:100%;margin-top:6px;background:var(--card2);color:var(--ink);border:0;border-radius:10px;padding:10px">
+        <div id="acc" style="margin-top:6px;font-size:13px;color:var(--mute)"></div></div>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <button class="btn" id="shareImg" style="flex:1">📤 Share / save photo</button>
+    </div>
+    <div id="saved" style="font-size:12px;color:var(--ok);margin-top:8px">✓ Saved on this phone</div>
+    <div class="hist">Saved counts (tap to open)</div>
     <div id="hist"></div>
   </div>
   <div class="acts">
@@ -192,7 +203,7 @@ $('crops').addEventListener('click', e => {
 });
 $('file').onchange = e => {
   const f = e.target.files[0]; if (!f || !pendingFileCrop) return;
-  const url = URL.createObjectURL(f), k = pendingFileCrop; lastUrl = url;
+  const url = URL.createObjectURL(f), k = pendingFileCrop; lastUrl = url; lastFile = f;
   e.target.value = '';
   if (f.type.startsWith('video/')) startCounting(k, 'video', url);
   else { const im = new Image(); im.onload = () => { imgEl = im; startCounting(k, 'image'); }; im.src = url; }
@@ -230,32 +241,75 @@ $('flip').onclick = async () => { facing = facing==='environment'?'user':'enviro
 $('reset').onclick = () => { resetCount(); t0=Date.now(); };
 function resetCount(){ tracks=[]; nextId=1; total=0; peak=0; $('nTotal').textContent=0; $('nView').textContent=0; }
 
-$('finish').onclick = () => {
+/* ---------- saved records (IndexedDB: photo + count stay on this phone) ---------- */
+const DB={db:null,
+  open(){return new Promise(res=>{try{const r=indexedDB.open('fruitcounter',1);r.onupgradeneeded=()=>r.result.createObjectStore('rec',{keyPath:'id',autoIncrement:true});r.onsuccess=()=>{this.db=r.result;res();};r.onerror=()=>res();}catch(e){res();}});},
+  st(m){return this.db.transaction('rec',m).objectStore('rec');},
+  put(rec){return new Promise(res=>{if(!this.db)return res(rec);const q=this.st('readwrite').put(rec);q.onsuccess=()=>{rec.id=q.result;res(rec);};q.onerror=()=>res(rec);});},
+  all(){return new Promise(res=>{if(!this.db)return res([]);const q=this.st('readonly').getAll();q.onsuccess=()=>res(q.result.sort((a,b)=>b.at-a.at));q.onerror=()=>res([]);});},
+  del(id){return new Promise(res=>{if(!this.db)return res();const q=this.st('readwrite').delete(id);q.onsuccess=q.onerror=()=>res();});}};
+const dbReady = DB.open();
+const toBlob = (cv,t,q) => new Promise(r => cv.toBlob(r,t,q));
+let lastFile = null, current = null;
+
+$('finish').onclick = async () => {
   running=false; cancelAnimationFrame(raf); clearInterval(timerId);
   const secs = Math.max(1, Math.round((Date.now()-t0)/1000));
-  const snap = view.toDataURL('image/jpeg', .7);
+  const snap = await toBlob(view,'image/jpeg',.85);          // photo with boxes drawn on it
+  const orig = (source==='image' && lastFile) ? lastFile : null; // the untouched photo you uploaded
   closeStream(); imgEl = (source==='image') ? imgEl : null;
-  const rec = {crop:crop.name, emoji:crop.emoji, block:$('block').value.trim(), total, peak, secs, method:$('mode').value==='ai'?'AI model':'Colour', at:Date.now()};
-  const h = loadHist(); h.unshift(rec); saveHist(h.slice(0,30));
-  showResult(rec, snap, h.slice(1));
+  const rec = {k:Object.keys(CROPS).find(x=>CROPS[x]===crop), crop:crop.name, emoji:crop.emoji, block:$('block').value.trim(), total, peak, secs,
+    method:$('mode').value==='ai'?'AI model':'Colour', settings:{h1:+$('h1').value,h2:+$('h2').value,sat:+$('sat').value,val:+$('val').value,area:+$('area').value},
+    src:source, at:Date.now(), expected:null, snap, orig};
+  await dbReady; await DB.put(rec);
+  const all = await DB.all(); for (const old of all.slice(40)) await DB.del(old.id);   // keep latest 40
+  showResult(rec, false);
 };
-$('again').onclick = () => startCounting(Object.keys(CROPS).find(k => CROPS[k]===crop), source, lastUrl);
+$('again').onclick = () => startCounting(current.k, current.fromHist ? 'camera' : source, lastUrl);
 $('newcrop').onclick = () => { $('status').textContent=model?'AI ready.':''; show('s1'); };
 
 function fmtDur(s){ return Math.floor(s/60)+'m '+String(s%60).padStart(2,'0')+'s'; }
-function showResult(r, snap, hist){
+async function showResult(r, fromHist){
+  current = r; r.fromHist = fromHist; crop = CROPS[r.k] || crop;
   $('rTitle').textContent = r.emoji+' '+r.crop+' – result';
   $('rSub').textContent = (r.block ? r.block+' · ' : '') + new Date(r.at).toLocaleString();
-  $('rTotal').textContent = r.total; $('rLabel').textContent = r.total===1?'fruit counted':'fruit counted';
+  $('rTotal').textContent = r.total; $('rLabel').textContent = 'fruit counted';
   $('rDur').textContent = fmtDur(r.secs);
-  $('rRate').textContent = r.secs>=10 ? (r.total/r.secs*60).toFixed(1)+' /min' : '–';
+  $('rRate').textContent = r.src==='camera' && r.secs>=10 ? (r.total/r.secs*60).toFixed(1)+' /min' : '–';
   $('rPeak').textContent = r.peak; $('rMethod').textContent = r.method;
-  $('snap').src = snap;
-  $('hist').innerHTML = hist.slice(0,8).map(h => `<div class="h"><span>${h.emoji} ${h.crop}${h.block?' · '+h.block:''}</span><b>${h.total}</b></div>`).join('') || '<div class="h"><span>Nothing yet</span></div>';
+  if (r.url) URL.revokeObjectURL(r.url);
+  r.url = URL.createObjectURL(r.snap); $('snap').src = r.url;
+  $('expected').value = r.expected ?? ''; showAcc(r);
+  $('shareImg').textContent = r.orig ? '📤 Share / save original photo' : '📤 Share / save image';
+  await renderHist(r.id);
   show('s3');
 }
-function loadHist(){ try{return JSON.parse(localStorage.getItem('fc_hist')||'[]');}catch(e){return [];} }
-function saveHist(h){ try{localStorage.setItem('fc_hist',JSON.stringify(h));}catch(e){} }
+function showAcc(r){
+  if (r.expected==null || r.expected==='') { $('acc').textContent=''; return; }
+  const diff=r.total-r.expected, pct = r.expected? Math.round(Math.abs(diff)/r.expected*100) : 0;
+  $('acc').textContent = diff===0 ? '✓ Exact match' : `${diff>0?'Over':'Under'}-counted by ${Math.abs(diff)} (${pct}% off)`;
+}
+$('expected').addEventListener('input', async () => {
+  if (!current) return; const v=$('expected').value;
+  current.expected = v==='' ? null : +v; showAcc(current); await DB.put(current);
+});
+$('shareImg').onclick = async () => {
+  if (!current) return;
+  const blob = current.orig || current.snap, ext = (blob.type||'image/jpeg').split('/')[1].replace('jpeg','jpg');
+  const name = `${current.crop.replace(/\W+/g,'-')}_${current.total}counted${current.expected!=null?'_real'+current.expected:''}_${current.at}.${ext}`;
+  const file = new File([blob], name, {type: blob.type||'image/jpeg'});
+  try{
+    if (navigator.canShare && navigator.canShare({files:[file]})) { await navigator.share({files:[file], title:'Fruit count', text:`${current.crop}: counted ${current.total}${current.expected!=null?' (real '+current.expected+')':''}`}); return; }
+  }catch(e){ if (e.name==='AbortError') return; }
+  const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=name; document.body.appendChild(a); a.click(); a.remove();
+};
+async function renderHist(skipId){
+  const all = (await DB.all()).filter(h => h.id!==skipId);
+  window._hist = all;
+  $('hist').innerHTML = all.slice(0,20).map((h,i) => `<div class="h" data-i="${i}"><img src="${URL.createObjectURL(h.snap)}" alt=""><span>${h.emoji} ${h.crop}${h.block?' · '+h.block:''}<br><small style="color:var(--mute)">${new Date(h.at).toLocaleDateString()}${h.expected!=null?' · real '+h.expected:''}</small></span><b>${h.total}</b></div>`).join('') || '<div class="h"><span>Nothing else saved yet</span></div>';
+}
+$('hist').addEventListener('click', e => { const d=e.target.closest('.h'); if(!d||d.dataset.i==null) return; showResult(window._hist[+d.dataset.i], true); });
+
 
 /* ---------- main loop ---------- */
 async function loop(t){
