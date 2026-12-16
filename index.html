@@ -12,7 +12,7 @@
   html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:15px/1.35 -apple-system,system-ui,Segoe UI,Roboto,sans-serif}
   body{padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
   .screen{display:none;height:100%;flex-direction:column}
-  .screen.on{display:flex}
+  .screen.on{display:flex!important}
   h1{font-size:22px;margin:18px 16px 4px}
   .sub{color:var(--mute);margin:0 16px 14px}
   .crops{display:grid;grid-template-columns:1fr 1fr;gap:12px;padding:0 16px;overflow:auto}
@@ -69,14 +69,17 @@
 <body>
 
 <!-- 1. CHOOSE CROP -->
-<section id="s1" class="screen on">
+<section id="s1" class="screen on" style="overflow-y:auto">
   <h1>🌳 What are you counting?</h1>
-  <p class="sub">Choose how to count, then tap the crop. <span id="status">Loading AI model…</span></p>
-  <div class="crops" id="crops"></div>
-  <div class="opts">
-    <input id="block" type="text" placeholder="Block / tree / row name (optional)">
+  <div class="opts" style="margin-top:0;padding-bottom:6px">
     <div class="seg"><button type="button" id="mCam" class="on">📹 Live camera</button><button type="button" id="mFile">🖼 Upload photo / video</button></div>
     <input id="useFile" type="checkbox" style="display:none">
+    <div id="modeHint" style="font-size:13px">Tap a crop below to open the camera and start counting.</div>
+  </div>
+  <p class="sub" style="margin-bottom:10px"><span id="status">Loading AI model…</span></p>
+  <div class="crops" id="crops" style="overflow:visible"></div>
+  <div class="opts" style="margin-top:0">
+    <input id="block" type="text" placeholder="Block / tree / row name (optional)">
   </div>
 </section>
 
@@ -176,7 +179,7 @@ function labels(){
 ['conf','h1','h2','sat','val','area'].forEach(id => $(id).addEventListener('input', labels));
 function setPreset(p){ $('h1').value=p.h1;$('h2').value=p.h2;$('sat').value=p.sat;$('val').value=p.val;$('area').value=p.area; labels(); }
 
-function setMode(f){ $('useFile').checked=f; $('mFile').classList.toggle('on',f); $('mCam').classList.toggle('on',!f); }
+function setMode(f){ $('modeHint').textContent=f?'Tap a crop, then choose a photo or video from your phone.':'Tap a crop below to open the camera and start counting.'; $('useFile').checked=f; $('mFile').classList.toggle('on',f); $('mCam').classList.toggle('on',!f); }
 $('mCam').onclick=()=>setMode(false); $('mFile').onclick=()=>setMode(true);
 function show(id){ document.querySelectorAll('.screen').forEach(s => s.classList.toggle('on', s.id===id)); }
 
@@ -279,11 +282,11 @@ async function loop(t){
 function rgb2hsv(r,g,b){ r/=255;g/=255;b/=255; const mx=Math.max(r,g,b),mn=Math.min(r,g,b),d=mx-mn; let h=0;
   if(d){ if(mx===r)h=((g-b)/d)%6; else if(mx===g)h=(b-r)/d+2; else h=(r-g)/d+4; h*=60; if(h<0)h+=360; } return [h,mx?d/mx:0,mx]; }
 function colourDetect(W,H){
-  const sw=200, sh=Math.round(H*sw/W);
+  const sw=source==='image'?420:200, sh=Math.round(H*sw/W), sc=(sw/200)**2;
   if (small.width!==sw||small.height!==sh){ small.width=sw; small.height=sh; }
   sctx.drawImage(frame,0,0,sw,sh);
   const px=sctx.getImageData(0,0,sw,sh).data;
-  const h1=+$('h1').value,h2=+$('h2').value,smin=$('sat').value/100,vmin=$('val').value/100,amin=+$('area').value;
+  const h1=+$('h1').value,h2=+$('h2').value,smin=$('sat').value/100,vmin=$('val').value/100,amin=+$('area').value*sc;
   const mask=new Uint8Array(sw*sh);
   for(let i=0,p=0;i<mask.length;i++,p+=4){ const [h,s,v]=rgb2hsv(px[p],px[p+1],px[p+2]);
     const inH = h1<=h2 ? (h>=h1&&h<=h2) : (h>=h1||h<=h2); if(inH&&s>=smin&&v>=vmin) mask[i]=1; }
