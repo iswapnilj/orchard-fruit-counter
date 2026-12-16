@@ -107,7 +107,9 @@
       <summary>Settings</summary>
       <div class="grid">
         <label class="full">Method
-          <select id="mode"><option value="color">Colour counter</option><option value="ai">AI model (apple / orange / banana)</option></select></label>
+          <select id="mode"><option value="yolo">Orchard AI (trained on apple / orange / mango orchards)</option><option value="color">Colour counter</option><option value="ai">Generic AI (apple / orange / banana)</option></select></label>
+        <label class="full">Fruit size in the picture
+          <select id="fsize"><option value="1">Normal</option><option value="0.5">Close-up (big fruit)</option><option value="2">Small / far away (slower)</option></select></label>
         <label class="full">AI confidence <span id="vConf"></span><input id="conf" type="range" min="20" max="90" value="50"></label>
         <label>Hue from <span id="vH1"></span><input id="h1" type="range" min="0" max="360"></label>
         <label>Hue to <span id="vH2"></span><input id="h2" type="range" min="0" max="360"></label>
@@ -153,6 +155,7 @@
 <video id="vid" playsinline muted style="display:none"></video>
 <input id="file" type="file" accept="image/*,video/*">
 
+<script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.22.0/dist/ort.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js"></script>
 <script>
@@ -164,12 +167,12 @@ const small = document.createElement('canvas'), sctx = small.getContext('2d', {w
 
 /* ---------- crops ---------- */
 const CROPS = {
-  citrus:{name:'Citrus',emoji:'🍊',note:'orange, mandarin',mode:'color',aiClass:'orange',p:{h1:15,h2:45,sat:55,val:45,area:40}},
-  lemon: {name:'Lemon / Lime',emoji:'🍋',note:'yellow citrus',mode:'color',p:{h1:46,h2:68,sat:50,val:50,area:40}},
-  palm:  {name:'Palm oil',emoji:'🌴',note:'fruit bunches',mode:'color',p:{h1:350,h2:25,sat:50,val:25,area:60}},
-  apple: {name:'Apple',emoji:'🍎',note:'red apples',mode:'ai',aiClass:'apple',p:{h1:345,h2:12,sat:50,val:30,area:40}},
+  citrus:{name:'Citrus',emoji:'🍊',note:'orange, mandarin',mode:'yolo',aiClass:'orange',p:{h1:15,h2:45,sat:55,val:45,area:40}},
+  lemon: {name:'Lemon / Lime',emoji:'🍋',note:'yellow citrus',mode:'yolo',p:{h1:46,h2:68,sat:50,val:50,area:40}},
+  palm:  {name:'Palm oil',emoji:'🌴',note:'bunches – colour only, not AI-trained yet',mode:'color',p:{h1:350,h2:25,sat:50,val:25,area:60}},
+  apple: {name:'Apple',emoji:'🍎',note:'red apples',mode:'yolo',aiClass:'apple',p:{h1:345,h2:12,sat:50,val:30,area:40}},
   banana:{name:'Banana',emoji:'🍌',note:'bunches',mode:'ai',aiClass:'banana',p:{h1:46,h2:68,sat:50,val:50,area:60}},
-  other: {name:'Other crop',emoji:'🥭',note:'tap a fruit to teach colour',mode:'color',p:{h1:15,h2:45,sat:55,val:45,area:40},learn:true}
+  other: {name:'Other crop',emoji:'🥭',note:'mango, other tree fruit',mode:'yolo',p:{h1:15,h2:45,sat:55,val:45,area:40},learn:true}
 };
 $('crops').innerHTML = Object.entries(CROPS).map(([k,c]) =>
   `<button class="crop" data-k="${k}"><span class="e">${c.emoji}</span><b>${c.name}</b><small>${c.note}</small></button>`).join('');
@@ -179,7 +182,14 @@ let lastUrl=null, model=null, running=false, source=null, stream=null, facing='e
 let frozen=null, autoCount=0, crop=null, tracks=[], nextId=1, total=0, peak=0, t0=0, timerId=0, pendingFileCrop=null;
 const AI_CLASSES = new Set(['orange','apple','banana']);
 
-cocoSsd.load({base:'lite_mobilenet_v2'}).then(m => { model=m; $('status').textContent='AI ready.'; })
+let yolo=null;
+ort.env.wasm.wasmPaths='https://cdn.jsdelivr.net/npm/onnxruntime-web@1.22.0/dist/';
+(async()=>{ const parts=[]; for(let i=0;;i++){ const r=await fetch('model/fruit.onnx.part'+i); if(!r.ok) break; parts.push(new Uint8Array(await r.arrayBuffer())); }
+  if(!parts.length) throw new Error('model files missing');
+  const buf=new Uint8Array(parts.reduce((a,p)=>a+p.length,0)); let o=0; for(const p of parts){ buf.set(p,o); o+=p.length; }
+  return ort.InferenceSession.create(buf,{executionProviders:['wasm']}); })().then(sess=>{ yolo=sess; $('status').textContent='Orchard AI ready.'; })
+  .catch(e => { console.error(e); $('status').textContent='Orchard AI failed to load – colour mode still works.'; });
+cocoSsd.load({base:'lite_mobilenet_v2'}).then(m => { model=m; if(!yolo) $('status').textContent='Generic AI ready, loading Orchard AI…'; })
   .catch(() => { $('status').textContent='AI model unavailable – colour mode only.'; });
 
 /* ---------- settings ---------- */
@@ -212,7 +222,8 @@ $('file').onchange = e => {
 async function startCounting(k, src, url){
   crop = CROPS[k];
   setPreset(crop.p);
-  $('mode').value = (crop.mode==='ai' && model) ? 'ai' : 'color';
+  $('mode').value = (crop.mode==='yolo' && yolo) ? 'yolo' : (crop.mode==='ai' && model) ? 'ai' : (crop.mode==='yolo' && model) ? 'ai' : 'color';
+  $('conf').value = $('mode').value==='yolo' ? 45 : 50; $('fsize').value='1'; labels();
   $('cropTitle').textContent = crop.emoji+' '+crop.name + ($('block').value ? ' · '+$('block').value : '');
   $('tip').textContent = crop.learn ? 'Tap a fruit on the video to teach its colour' : (src==='camera'?'Move slowly along the row':'');
   resetCount(); $('mstat').textContent = 'Starting…'; show('s2');
@@ -260,7 +271,7 @@ $('finish').onclick = async () => {
   const orig = (source==='image' && lastFile) ? lastFile : null; // the untouched photo you uploaded
   closeStream(); imgEl = (source==='image') ? imgEl : null;
   const rec = {k:Object.keys(CROPS).find(x=>CROPS[x]===crop), crop:crop.name, emoji:crop.emoji, block:$('block').value.trim(), total, peak, secs,
-    method:$('mode').value==='ai'?'AI model':'Colour', settings:{h1:+$('h1').value,h2:+$('h2').value,sat:+$('sat').value,val:+$('val').value,area:+$('area').value},
+    method:({yolo:'Orchard AI',ai:'Generic AI',color:'Colour'})[$('mode').value], settings:{h1:+$('h1').value,h2:+$('h2').value,sat:+$('sat').value,val:+$('val').value,area:+$('area').value},
     src:source, at:Date.now(), expected:null, snap, orig, auto: frozen?autoCount:null, added: frozen?frozen.filter(d=>d.manual).length:0, removed: frozen?Math.max(0,autoCount-(frozen.filter(d=>!d.manual).length)):0};
   await dbReady; await DB.put(rec);
   const all = await DB.all(); for (const old of all.slice(40)) await DB.del(old.id);   // keep latest 40
@@ -313,10 +324,41 @@ $('hist').addEventListener('click', e => { const d=e.target.closest('.h'); if(!d
 
 
 /* ---------- main loop ---------- */
+/* ---------- Orchard AI (YOLO11n, ONNX, runs in the browser) ---------- */
+const IN=960, lb=document.createElement('canvas'), lbx=lb.getContext('2d',{willReadFrequently:true}); lb.width=lb.height=IN;
+function iouB(a,b){ const x1=Math.max(a.x,b.x),y1=Math.max(a.y,b.y),x2=Math.min(a.x+a.w,b.x+b.w),y2=Math.min(a.y+a.h,b.y+b.h);
+  const i=Math.max(0,x2-x1)*Math.max(0,y2-y1), u=a.w*a.h+b.w*b.h-i; return u?i/u:0; }
+function nms(d,th=0.5){ d.sort((a,b)=>b.s-a.s); const k=[]; for(const x of d){ if(k.every(y=>iouB(x,y)<th)) k.push(x);} return k; }
+async function yoloRegion(src,sx,sy,sw,sh,fit,conf){
+  // draw region (sx,sy,sw,sh) of src into a 960 letterbox; fit<1 shrinks content (close-up mode)
+  const sc=Math.min(IN/sw,IN/sh)*fit, dw=sw*sc, dh=sh*sc, dx=(IN-dw)/2, dy=(IN-dh)/2;
+  lbx.fillStyle='rgb(114,114,114)'; lbx.fillRect(0,0,IN,IN); lbx.drawImage(src,sx,sy,sw,sh,dx,dy,dw,dh);
+  const px=lbx.getImageData(0,0,IN,IN).data, n=IN*IN, f=new Float32Array(3*n);
+  for(let i=0,p=0;i<n;i++,p+=4){ f[i]=px[p]/255; f[n+i]=px[p+1]/255; f[2*n+i]=px[p+2]/255; }
+  const out=await yolo.run({[yolo.inputNames[0]]:new ort.Tensor('float32',f,[1,3,IN,IN])});
+  const o=out[yolo.outputNames[0]], N=o.dims[2], d=o.data, res=[];
+  for(let i=0;i<N;i++){ const c=d[4*N+i]; if(c<conf) continue;
+    const cx=d[i],cy=d[N+i],w=d[2*N+i],h=d[3*N+i];
+    res.push({x:(cx-w/2-dx)/sc+sx,y:(cy-h/2-dy)/sc+sy,w:w/sc,h:h/sc,s:c}); }
+  return nms(res,0.5);
+}
+async function yoloDetect(canvas,mult,conf){
+  const W=canvas.width,H=canvas.height; let all=[];
+  if (mult>=2){            // 2x2 overlapping tiles = twice the zoom, for small / distant fruit
+    const tw=W*0.55, th=H*0.55;
+    for(const ox of [0,W-tw]) for(const oy of [0,H-th]) all=all.concat(await yoloRegion(canvas,ox,oy,tw,th,1,conf));
+    all=nms(all,0.4);
+  } else all=await yoloRegion(canvas,0,0,W,H,mult,conf);
+  return all.map(r=>({x:Math.max(0,r.x),y:Math.max(0,r.y),w:r.w,h:r.h}));
+}
+let busy=false;
 async function loop(t){
   if (!running) return;
   raf = requestAnimationFrame(loop);
-  if (t-lastRun < 90) return; lastRun = t;
+  if (busy || t-lastRun < 90) return; lastRun = t; busy = true;
+  try { await loopBody(); } finally { busy = false; }
+}
+async function loopBody(){
   const el = source==='image' ? imgEl : vid;
   const sw = source==='image'?el.naturalWidth:el.videoWidth, sh = source==='image'?el.naturalHeight:el.videoHeight;
   if (!sw||!sh) return;
@@ -324,7 +366,10 @@ async function loop(t){
   if (frame.width!==W||frame.height!==H){ frame.width=view.width=W; frame.height=view.height=H; }
   fctx.drawImage(el,0,0,W,H); vctx.drawImage(frame,0,0);
   let dets=[];
-  if ($('mode').value==='ai' && model){
+  if ($('mode').value==='yolo' && yolo){
+    dets = await yoloDetect(frame, +$('fsize').value, $('conf').value/100);
+    if (!running) return;
+  } else if ($('mode').value==='ai' && model){
     const res = await model.detect(frame, 60, $('conf').value/100);
     if (!running) return;
     const want = crop.aiClass ? new Set([crop.aiClass]) : AI_CLASSES;

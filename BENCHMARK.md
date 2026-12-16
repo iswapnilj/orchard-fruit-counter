@@ -13,3 +13,12 @@ Test set: 11 openly licensed photos from Wikimedia Commons (apple, citrus, oil p
 Conclusion: no off-the-shelf model counts orchard fruit reliably. Next step is a detector trained on orchard
 datasets (citrus, apple, oil palm bunches) and checked against field photos with real counts.
 The app saves auto count vs corrected count per photo to measure this.
+
+## Round 2: trained model (Dec 2026)
+
+YOLO11n trained on the Mac mini (Apple GPU) on ~2.6k orchard photos (apple USA/Spain, mango Australia, orange/apple/mango/avocado
+worldwide; Project-AgML on Hugging Face, single class "fruit"), then fine-tuned with stronger scale/colour augmentation.
+Validation mAP50 0.95 (same-source data). On the 11 real photos at 960 px, conf 0.45: exact on 5/8 clean photos;
+dense tree under-counted, oil palm not trained (fails). In-app results match within +/-1.
+Dataset licences have NOT been reviewed: check before commercial use. Thresholds were chosen on the same 11 photos, so
+these numbers are optimistic. Need 100+ field photos per crop with real counts for a proper accuracy claim.
