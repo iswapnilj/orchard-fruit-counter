@@ -1,0 +1,337 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0f1a12">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Orchard Fruit Counter</title>
+<style>
+  :root{--bg:#0f1a12;--card:#18281c;--card2:#25382a;--ink:#eef5ea;--mute:#8fa894;--acc:#ff9f1c;--ok:#3ddc84;--bad:#ff5c5c}
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:15px/1.35 -apple-system,system-ui,Segoe UI,Roboto,sans-serif}
+  body{padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+  .screen{display:none;height:100%;flex-direction:column}
+  .screen.on{display:flex}
+  h1{font-size:22px;margin:18px 16px 4px}
+  .sub{color:var(--mute);margin:0 16px 14px}
+  .crops{display:grid;grid-template-columns:1fr 1fr;gap:12px;padding:0 16px;overflow:auto}
+  .crop{background:var(--card);border:0;border-radius:18px;padding:18px 10px;color:var(--ink);font:inherit;text-align:center}
+  .crop:active{background:var(--card2)}
+  .crop .e{font-size:42px;display:block}
+  .crop b{display:block;margin-top:6px;font-size:16px}
+  .crop small{color:var(--mute)}
+  .opts{padding:14px 16px;color:var(--mute);display:flex;flex-direction:column;gap:10px;margin-top:auto}
+  .opts input[type=text]{font:inherit;background:var(--card);color:var(--ink);border:0;border-radius:12px;padding:12px}
+  .opts label{display:flex;gap:8px;align-items:center}
+  #status{font-size:12px;color:var(--mute)}
+  /* counting */
+  .top{display:flex;justify-content:space-between;align-items:center;padding:10px 14px}
+  .top b{font-size:16px}
+  #stage{position:relative;flex:1;min-height:0;display:flex;align-items:center;justify-content:center;background:#000}
+  canvas#view{max-width:100%;max-height:100%}
+  .stats{position:absolute;top:10px;left:10px;display:flex;gap:10px;pointer-events:none}
+  .stat{background:rgba(15,26,18,.78);backdrop-filter:blur(6px);border-radius:12px;padding:8px 14px;min-width:92px}
+  .stat b{display:block;font-size:34px;line-height:1;color:var(--acc);font-variant-numeric:tabular-nums}
+  .stat.total b{color:var(--ok)}
+  .stat span{font-size:11px;color:var(--mute);text-transform:uppercase;letter-spacing:.06em}
+  #timer{position:absolute;top:10px;right:10px;background:rgba(15,26,18,.78);border-radius:10px;padding:6px 10px;font-variant-numeric:tabular-nums}
+  #tip{position:absolute;bottom:8px;left:0;right:0;text-align:center;font-size:12px;color:#fff;text-shadow:0 1px 3px #000;pointer-events:none}
+  .panel{background:var(--card);padding:12px 14px calc(12px + env(safe-area-inset-bottom))}
+  .row{display:flex;gap:10px;align-items:center}
+  button.btn,select{font:inherit;color:var(--ink);background:var(--card2);border:0;border-radius:12px;padding:12px 14px}
+  button.main{flex:1;font-size:18px;font-weight:700;background:var(--ok);color:#06210f;padding:15px;border:0;border-radius:14px;font-family:inherit}
+  button.main.stop{background:var(--bad);color:#fff}
+  details{margin-top:10px} summary{color:var(--mute);cursor:pointer}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:8px 12px;margin-top:8px}
+  .grid label{font-size:12px;color:var(--mute);display:flex;flex-direction:column;gap:2px}
+  .grid input{width:100%} .full{grid-column:1/-1}
+  /* results */
+  .res{padding:0 16px;overflow:auto;flex:1}
+  .big{background:var(--card);border-radius:20px;padding:20px;text-align:center;margin-top:8px}
+  .big .n{font-size:84px;font-weight:800;color:var(--ok);line-height:1}
+  .big .l{color:var(--mute);margin-top:4px}
+  .kv{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
+  .kv div{background:var(--card);border-radius:14px;padding:12px}
+  .kv span{display:block;font-size:11px;color:var(--mute);text-transform:uppercase;letter-spacing:.06em}
+  .kv b{font-size:20px}
+  #snap{width:100%;border-radius:14px;margin-top:12px;display:block}
+  .hist{margin:16px 0 8px;color:var(--mute);font-size:12px;text-transform:uppercase;letter-spacing:.06em}
+  .h{display:flex;justify-content:space-between;background:var(--card);border-radius:12px;padding:10px 12px;margin-bottom:6px;font-size:14px}
+  .acts{display:flex;gap:10px;padding:12px 16px calc(12px + env(safe-area-inset-bottom))}
+  .acts button{flex:1}
+  input[type=file]{display:none}
+</style>
+</head>
+<body>
+
+<!-- 1. CHOOSE CROP -->
+<section id="s1" class="screen on">
+  <h1>🌳 What are you counting?</h1>
+  <p class="sub">Pick the crop – counting starts straight away. <span id="status">Loading AI model…</span></p>
+  <div class="crops" id="crops"></div>
+  <div class="opts">
+    <input id="block" type="text" placeholder="Block / tree / row name (optional)">
+    <label><input id="useFile" type="checkbox"> Test with a photo or video file instead of the camera</label>
+  </div>
+</section>
+
+<!-- 2. COUNTING -->
+<section id="s2" class="screen">
+  <div class="top"><b id="cropTitle"></b><span id="mstat" style="font-size:12px;color:var(--mute)"></span></div>
+  <div id="stage">
+    <canvas id="view" width="640" height="480"></canvas>
+    <div class="stats">
+      <div class="stat"><b id="nView">0</b><span>In view</span></div>
+      <div class="stat total"><b id="nTotal">0</b><span>Counted</span></div>
+    </div>
+    <div id="timer">0:00</div>
+    <div id="tip"></div>
+  </div>
+  <div class="panel">
+    <div class="row">
+      <button id="finish" class="main stop">■ Finish &amp; show result</button>
+      <button id="reset" class="btn">Reset</button>
+      <button id="flip" class="btn" title="Switch camera">🔄</button>
+    </div>
+    <details>
+      <summary>Settings</summary>
+      <div class="grid">
+        <label class="full">Method
+          <select id="mode"><option value="color">Colour counter</option><option value="ai">AI model (apple / orange / banana)</option></select></label>
+        <label class="full">AI confidence <span id="vConf"></span><input id="conf" type="range" min="20" max="90" value="50"></label>
+        <label>Hue from <span id="vH1"></span><input id="h1" type="range" min="0" max="360"></label>
+        <label>Hue to <span id="vH2"></span><input id="h2" type="range" min="0" max="360"></label>
+        <label>Min saturation <span id="vS"></span><input id="sat" type="range" min="10" max="100"></label>
+        <label>Min brightness <span id="vV"></span><input id="val" type="range" min="10" max="100"></label>
+        <label class="full">Min blob size <span id="vA"></span><input id="area" type="range" min="8" max="600"></label>
+      </div>
+    </details>
+  </div>
+</section>
+
+<!-- 3. RESULT -->
+<section id="s3" class="screen">
+  <h1 id="rTitle">Result</h1>
+  <p class="sub" id="rSub"></p>
+  <div class="res">
+    <div class="big"><div class="n" id="rTotal">0</div><div class="l" id="rLabel">fruit counted</div></div>
+    <div class="kv">
+      <div><span>Duration</span><b id="rDur"></b></div>
+      <div><span>Rate</span><b id="rRate"></b></div>
+      <div><span>Most in one view</span><b id="rPeak"></b></div>
+      <div><span>Method</span><b id="rMethod"></b></div>
+    </div>
+    <img id="snap" alt="Last frame">
+    <div class="hist">Previous counts</div>
+    <div id="hist"></div>
+  </div>
+  <div class="acts">
+    <button class="btn" id="again">↻ Count again</button>
+    <button class="main" id="newcrop" style="padding:12px">Choose crop</button>
+  </div>
+</section>
+
+<video id="vid" playsinline muted style="display:none"></video>
+<input id="file" type="file" accept="image/*,video/*">
+
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js"></script>
+<script>
+(() => {
+const $ = id => document.getElementById(id);
+const view = $('view'), vctx = view.getContext('2d'), vid = $('vid');
+const frame = document.createElement('canvas'), fctx = frame.getContext('2d', {willReadFrequently:true});
+const small = document.createElement('canvas'), sctx = small.getContext('2d', {willReadFrequently:true});
+
+/* ---------- crops ---------- */
+const CROPS = {
+  citrus:{name:'Citrus',emoji:'🍊',note:'orange, mandarin',mode:'color',aiClass:'orange',p:{h1:15,h2:45,sat:55,val:45,area:40}},
+  lemon: {name:'Lemon / Lime',emoji:'🍋',note:'yellow citrus',mode:'color',p:{h1:46,h2:68,sat:50,val:50,area:40}},
+  palm:  {name:'Palm oil',emoji:'🌴',note:'fruit bunches',mode:'color',p:{h1:350,h2:25,sat:50,val:25,area:60}},
+  apple: {name:'Apple',emoji:'🍎',note:'red apples',mode:'ai',aiClass:'apple',p:{h1:345,h2:12,sat:50,val:30,area:40}},
+  banana:{name:'Banana',emoji:'🍌',note:'bunches',mode:'ai',aiClass:'banana',p:{h1:46,h2:68,sat:50,val:50,area:60}},
+  other: {name:'Other crop',emoji:'🥭',note:'tap a fruit to teach colour',mode:'color',p:{h1:15,h2:45,sat:55,val:45,area:40},learn:true}
+};
+$('crops').innerHTML = Object.entries(CROPS).map(([k,c]) =>
+  `<button class="crop" data-k="${k}"><span class="e">${c.emoji}</span><b>${c.name}</b><small>${c.note}</small></button>`).join('');
+
+/* ---------- state ---------- */
+let model=null, running=false, source=null, stream=null, facing='environment', imgEl=null, raf=0, lastRun=0;
+let crop=null, tracks=[], nextId=1, total=0, peak=0, t0=0, timerId=0, pendingFileCrop=null;
+const AI_CLASSES = new Set(['orange','apple','banana']);
+
+cocoSsd.load({base:'lite_mobilenet_v2'}).then(m => { model=m; $('status').textContent='AI ready.'; })
+  .catch(() => { $('status').textContent='AI model unavailable – colour mode only.'; });
+
+/* ---------- settings ---------- */
+function labels(){
+  $('vConf').textContent=$('conf').value+'%'; $('vH1').textContent=$('h1').value+'°'; $('vH2').textContent=$('h2').value+'°';
+  $('vS').textContent=$('sat').value+'%'; $('vV').textContent=$('val').value+'%'; $('vA').textContent=$('area').value+' px';
+}
+['conf','h1','h2','sat','val','area'].forEach(id => $(id).addEventListener('input', labels));
+function setPreset(p){ $('h1').value=p.h1;$('h2').value=p.h2;$('sat').value=p.sat;$('val').value=p.val;$('area').value=p.area; labels(); }
+
+function show(id){ document.querySelectorAll('.screen').forEach(s => s.classList.toggle('on', s.id===id)); }
+
+/* ---------- flow ---------- */
+$('crops').addEventListener('click', e => {
+  const b = e.target.closest('.crop'); if (!b) return;
+  const k = b.dataset.k;
+  if ($('useFile').checked){ pendingFileCrop = k; $('file').click(); return; }
+  startCounting(k, 'camera');
+});
+$('file').onchange = e => {
+  const f = e.target.files[0]; if (!f || !pendingFileCrop) return;
+  const url = URL.createObjectURL(f), k = pendingFileCrop;
+  e.target.value = '';
+  if (f.type.startsWith('video/')) startCounting(k, 'video', url);
+  else { const im = new Image(); im.onload = () => { imgEl = im; startCounting(k, 'image'); }; im.src = url; }
+};
+
+async function startCounting(k, src, url){
+  crop = CROPS[k];
+  setPreset(crop.p);
+  $('mode').value = (crop.mode==='ai' && model) ? 'ai' : 'color';
+  $('cropTitle').textContent = crop.emoji+' '+crop.name + ($('block').value ? ' · '+$('block').value : '');
+  $('tip').textContent = crop.learn ? 'Tap a fruit on the video to teach its colour' : (src==='camera'?'Move slowly along the row':'');
+  resetCount(); $('mstat').textContent = 'Starting…'; show('s2');
+  try{
+    source = src;
+    if (src==='camera'){
+      if (!navigator.mediaDevices?.getUserMedia) throw new Error('Camera needs HTTPS (or localhost).');
+      await openCamera();
+    } else if (src==='video'){
+      vid.srcObject=null; vid.src=url; vid.loop=true; vid.muted=true; await vid.play();
+    }
+    running = true; t0 = Date.now(); $('mstat').textContent='Counting…';
+    timerId = setInterval(() => { const s=Math.floor((Date.now()-t0)/1000); $('timer').textContent=Math.floor(s/60)+':'+String(s%60).padStart(2,'0'); }, 500);
+    cancelAnimationFrame(raf); raf = requestAnimationFrame(loop);
+  }catch(err){
+    show('s1'); $('status').textContent='⚠ '+(err.message||err);
+  }
+}
+async function openCamera(){
+  closeStream();
+  stream = await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:facing},width:{ideal:1280},height:{ideal:720}},audio:false});
+  vid.srcObject = stream; vid.loop=false; await vid.play();
+}
+function closeStream(){ if(stream){stream.getTracks().forEach(t=>t.stop());stream=null;} vid.pause(); vid.srcObject=null; vid.removeAttribute('src'); }
+$('flip').onclick = async () => { facing = facing==='environment'?'user':'environment'; if(running&&source==='camera'){ try{await openCamera();}catch(e){} } };
+$('reset').onclick = () => { resetCount(); t0=Date.now(); };
+function resetCount(){ tracks=[]; nextId=1; total=0; peak=0; $('nTotal').textContent=0; $('nView').textContent=0; }
+
+$('finish').onclick = () => {
+  running=false; cancelAnimationFrame(raf); clearInterval(timerId);
+  const secs = Math.max(1, Math.round((Date.now()-t0)/1000));
+  const snap = view.toDataURL('image/jpeg', .7);
+  closeStream(); imgEl = (source==='image') ? imgEl : null;
+  const rec = {crop:crop.name, emoji:crop.emoji, block:$('block').value.trim(), total, peak, secs, method:$('mode').value==='ai'?'AI model':'Colour', at:Date.now()};
+  const h = loadHist(); h.unshift(rec); saveHist(h.slice(0,30));
+  showResult(rec, snap, h.slice(1));
+};
+$('again').onclick = () => startCounting(Object.keys(CROPS).find(k => CROPS[k]===crop), source==='video'?'camera':source==='image'?'camera':'camera');
+$('newcrop').onclick = () => { $('status').textContent=model?'AI ready.':''; show('s1'); };
+
+function fmtDur(s){ return Math.floor(s/60)+'m '+String(s%60).padStart(2,'0')+'s'; }
+function showResult(r, snap, hist){
+  $('rTitle').textContent = r.emoji+' '+r.crop+' – result';
+  $('rSub').textContent = (r.block ? r.block+' · ' : '') + new Date(r.at).toLocaleString();
+  $('rTotal').textContent = r.total; $('rLabel').textContent = r.total===1?'fruit counted':'fruit counted';
+  $('rDur').textContent = fmtDur(r.secs);
+  $('rRate').textContent = r.secs>=10 ? (r.total/r.secs*60).toFixed(1)+' /min' : '–';
+  $('rPeak').textContent = r.peak; $('rMethod').textContent = r.method;
+  $('snap').src = snap;
+  $('hist').innerHTML = hist.slice(0,8).map(h => `<div class="h"><span>${h.emoji} ${h.crop}${h.block?' · '+h.block:''}</span><b>${h.total}</b></div>`).join('') || '<div class="h"><span>Nothing yet</span></div>';
+  show('s3');
+}
+function loadHist(){ try{return JSON.parse(localStorage.getItem('fc_hist')||'[]');}catch(e){return [];} }
+function saveHist(h){ try{localStorage.setItem('fc_hist',JSON.stringify(h));}catch(e){} }
+
+/* ---------- main loop ---------- */
+async function loop(t){
+  if (!running) return;
+  raf = requestAnimationFrame(loop);
+  if (t-lastRun < 90) return; lastRun = t;
+  const el = source==='image' ? imgEl : vid;
+  const sw = source==='image'?el.naturalWidth:el.videoWidth, sh = source==='image'?el.naturalHeight:el.videoHeight;
+  if (!sw||!sh) return;
+  const k = Math.min(1, 960/Math.max(sw,sh)), W=Math.round(sw*k), H=Math.round(sh*k);
+  if (frame.width!==W||frame.height!==H){ frame.width=view.width=W; frame.height=view.height=H; }
+  fctx.drawImage(el,0,0,W,H); vctx.drawImage(frame,0,0);
+  let dets=[];
+  if ($('mode').value==='ai' && model){
+    const res = await model.detect(frame, 60, $('conf').value/100);
+    if (!running) return;
+    const want = crop.aiClass ? new Set([crop.aiClass]) : AI_CLASSES;
+    dets = res.filter(r=>want.has(r.class)).map(r=>({x:r.bbox[0],y:r.bbox[1],w:r.bbox[2],h:r.bbox[3]}));
+  } else dets = colourDetect(W,H);
+  track(dets); draw(dets);
+}
+
+/* ---------- colour detector ---------- */
+function rgb2hsv(r,g,b){ r/=255;g/=255;b/=255; const mx=Math.max(r,g,b),mn=Math.min(r,g,b),d=mx-mn; let h=0;
+  if(d){ if(mx===r)h=((g-b)/d)%6; else if(mx===g)h=(b-r)/d+2; else h=(r-g)/d+4; h*=60; if(h<0)h+=360; } return [h,mx?d/mx:0,mx]; }
+function colourDetect(W,H){
+  const sw=200, sh=Math.round(H*sw/W);
+  if (small.width!==sw||small.height!==sh){ small.width=sw; small.height=sh; }
+  sctx.drawImage(frame,0,0,sw,sh);
+  const px=sctx.getImageData(0,0,sw,sh).data;
+  const h1=+$('h1').value,h2=+$('h2').value,smin=$('sat').value/100,vmin=$('val').value/100,amin=+$('area').value;
+  const mask=new Uint8Array(sw*sh);
+  for(let i=0,p=0;i<mask.length;i++,p+=4){ const [h,s,v]=rgb2hsv(px[p],px[p+1],px[p+2]);
+    const inH = h1<=h2 ? (h>=h1&&h<=h2) : (h>=h1||h<=h2); if(inH&&s>=smin&&v>=vmin) mask[i]=1; }
+  const er=new Uint8Array(mask.length);
+  for(let y=1;y<sh-1;y++)for(let x=1;x<sw-1;x++){const i=y*sw+x; if(mask[i]&&mask[i-1]&&mask[i+1]&&mask[i-sw]&&mask[i+sw])er[i]=1;}
+  const out=[],stack=[],sx=W/sw,sy=H/sh;
+  for(let i=0;i<er.length;i++){ if(er[i]!==1)continue;
+    let minx=sw,miny=sh,maxx=0,maxy=0,n=0; stack.push(i); er[i]=2;
+    while(stack.length){ const j=stack.pop(),x=j%sw,y=(j/sw)|0; n++;
+      if(x<minx)minx=x;if(x>maxx)maxx=x;if(y<miny)miny=y;if(y>maxy)maxy=y;
+      if(x>0&&er[j-1]===1){er[j-1]=2;stack.push(j-1);} if(x<sw-1&&er[j+1]===1){er[j+1]=2;stack.push(j+1);}
+      if(y>0&&er[j-sw]===1){er[j-sw]=2;stack.push(j-sw);} if(y<sh-1&&er[j+sw]===1){er[j+sw]=2;stack.push(j+sw);} }
+    const bw=maxx-minx+1,bh=maxy-miny+1;
+    if(n<amin*0.5)continue; if(n/(bw*bh)<0.4)continue; const ar=bw/bh; if(ar>3||ar<0.33)continue;
+    out.push({x:(minx-1)*sx,y:(miny-1)*sy,w:(bw+2)*sx,h:(bh+2)*sy}); }
+  return out;
+}
+
+/* ---------- tracker: each fruit counted once ---------- */
+function track(dets){
+  const used=new Set();
+  for(const t of tracks){
+    let best=-1,bd=1e9;
+    dets.forEach((d,i)=>{ if(used.has(i))return; const dist=Math.hypot(d.x+d.w/2-t.cx,d.y+d.h/2-t.cy);
+      if(dist<Math.max(d.w,d.h,t.w,t.h)*0.9&&dist<bd){bd=dist;best=i;} });
+    if(best>=0){ const d=dets[best]; used.add(best); t.cx=d.x+d.w/2;t.cy=d.y+d.h/2;t.w=d.w;t.h=d.h;t.hits++;t.miss=0;d.track=t;
+      if(!t.counted&&t.hits>=4){t.counted=true;total++;} } else t.miss++;
+  }
+  dets.forEach((d,i)=>{ if(used.has(i))return; const t={id:nextId++,cx:d.x+d.w/2,cy:d.y+d.h/2,w:d.w,h:d.h,hits:1,miss:0,counted:false}; tracks.push(t); d.track=t; });
+  tracks=tracks.filter(t=>t.miss<12);
+  peak=Math.max(peak,dets.length);
+  $('nView').textContent=dets.length; $('nTotal').textContent=total;
+}
+function draw(dets){
+  vctx.lineWidth=Math.max(2,view.width/320); vctx.font=`${Math.max(12,view.width/50)}px system-ui`;
+  for(const d of dets){ const ok=d.track&&d.track.counted;
+    vctx.strokeStyle=ok?'#3ddc84':'#ff9f1c'; vctx.strokeRect(d.x,d.y,d.w,d.h);
+    if(ok){vctx.fillStyle='#3ddc84';vctx.fillText('#'+d.track.id,d.x+2,d.y-3);} }
+}
+
+/* ---------- tap to teach colour ---------- */
+view.addEventListener('click', e => {
+  if ($('mode').value!=='color'||!running) return;
+  const r=view.getBoundingClientRect();
+  const x=Math.floor((e.clientX-r.left)/r.width*view.width), y=Math.floor((e.clientY-r.top)/r.height*view.height);
+  const d=fctx.getImageData(Math.max(0,x-3),Math.max(0,y-3),7,7).data; let R=0,G=0,B=0,n=0;
+  for(let i=0;i<d.length;i+=4){R+=d[i];G+=d[i+1];B+=d[i+2];n++;}
+  const [h,s,v]=rgb2hsv(R/n,G/n,B/n);
+  $('h1').value=Math.round((h-14+360)%360); $('h2').value=Math.round((h+14)%360);
+  $('sat').value=Math.max(10,Math.round(s*65)); $('val').value=Math.max(10,Math.round(v*60)); labels(); resetCount();
+  $('tip').textContent='Colour learned – counting similar fruit';
+});
+labels();
+})();
+</script>
+</body>
+</html>
