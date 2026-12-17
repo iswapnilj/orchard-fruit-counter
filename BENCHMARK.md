@@ -45,3 +45,26 @@ mAP50 on that split: round 2 model 0.00 (never saw palm), round 3 model 0.71. Or
 Caveats: these frames are close-ups of 1 to 5 bunches from video, so neighbouring frames are similar; wide shots of many
 bunches are untested; the model under-counts partly hidden bunches (Wikimedia test photo of one bunch high in a trunk: missed at 800 px).
 On the 11-photo Wikimedia set the mixed palm+orchard model was slightly worse for apple / kumquat, which is why it is used for palm only.
+
+## Round 4 – orchard model v4 (more fruit types, stronger augmentation)
+
+Fine-tuned from v2 on a larger mix: the earlier orchard photos plus mango, litchi (dense, ~21 fruit/photo)
+and kumquat (citrus) sets from Hugging Face (CC-BY-4.0: litchi_fruit_detection, mango_growth_detection,
+fortunella_margarita_growth_detection). Date clusters were held out entirely as an unseen-crop test.
+The orchard-photo datasets from Project-AgML have **not** been licence-reviewed.
+
+| Measure (960 px) | v2 | v4 |
+|---|---|---|
+| Validation mAP50 (646 photos, 4 fruit types) | 0.711 | 0.868 |
+| Per-photo count within ±1 (216 val photos, conf 0.25) | 54% | 71% |
+| Per-photo exact count (same) | 26% | 38% |
+| Unseen crop (dates) mAP50 | 0.014 | 0.040 |
+| Unseen crop (dates) count within ±1 (conf 0.25) | 31% | 18% |
+| 11 Wikimedia photos, single/few fruit (apple x3, orange, kumquat, clementines), conf 0.25 | 5 of 6 exact | 6 of 6 exact |
+
+Dense citrus tree (narangi45): v2 found 8-18 fruit, v4 finds ~110-150 small fruit (hand count unknown, my
+earlier "about 45" was an under-estimate; a few boxes land on grass/shadow). Truth not verified.
+
+Takeaways: much better on the fruit it trains on; still fails on a fruit type it has never seen
+(dates). Orchard default confidence is now 30%. No claim of 100% accuracy; field photos with true
+counts are needed for a real accuracy figure.
