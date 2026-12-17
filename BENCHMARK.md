@@ -22,3 +22,26 @@ Validation mAP50 0.95 (same-source data). On the 11 real photos at 960 px, conf 
 dense tree under-counted, oil palm not trained (fails). In-app results match within +/-1.
 Dataset licences have NOT been reviewed: check before commercial use. Thresholds were chosen on the same 11 photos, so
 these numbers are optimistic. Need 100+ field photos per crop with real counts for a proper accuracy claim.
+
+## Round 3: oil palm model (17 Dec 2026)
+
+Separate YOLO11n for the Palm oil crop (the orchard model keeps handling citrus / lemon / apple / other).
+Fine-tuned from round 2 on 4,427 plantation frames + the orchard set, 800 px, 12 epochs on the Mac mini GPU (~55 min).
+
+Data: "Oil palm fruit on plantations" detection set (12,301 frames of fresh fruit bunches in commercial plantations,
+Central Kalimantan, Indonesia), CC-BY-4.0, via Project-AgML on Hugging Face. Source: https://doi.org/10.57760/sciencedb.12647,
+paper: https://doi.org/10.1109/ACCESS.2024.3419835. Attribution required. Flower boxes dropped, every 2nd video frame used,
+dataset's own train / validation / test split respected.
+
+Held-out palm photos (1,104 frames, 2,064 bunches, avg 1.9 per photo):
+
+| conf | exact count | within +/-1 | total error |
+|---|---|---|---|
+| 0.25 (app default) | 50% | 89% | -18% |
+| 0.40 | 42% | 82% | -40% |
+| 0.50 | 33% | 76% | -52% |
+
+mAP50 on that split: round 2 model 0.00 (never saw palm), round 3 model 0.71. Orchard held-out mAP50 unchanged (0.949 -> 0.947).
+Caveats: these frames are close-ups of 1 to 5 bunches from video, so neighbouring frames are similar; wide shots of many
+bunches are untested; the model under-counts partly hidden bunches (Wikimedia test photo of one bunch high in a trunk: missed at 800 px).
+On the 11-photo Wikimedia set the mixed palm+orchard model was slightly worse for apple / kumquat, which is why it is used for palm only.

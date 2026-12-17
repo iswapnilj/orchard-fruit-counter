@@ -107,7 +107,7 @@
       <summary>Settings</summary>
       <div class="grid">
         <label class="full">Method
-          <select id="mode"><option value="yolo">Orchard AI (trained on apple / orange / mango orchards)</option><option value="color">Colour counter</option><option value="ai">Generic AI (apple / orange / banana)</option></select></label>
+          <select id="mode"><option value="yolo">Trained AI (orchards, oil palm)</option><option value="color">Colour counter</option><option value="ai">Generic AI (apple / orange / banana)</option></select></label>
         <label class="full">Fruit size in the picture
           <select id="fsize"><option value="1">Normal</option><option value="0.5">Close-up (big fruit)</option><option value="2">Small / far away (slower)</option></select></label>
         <label class="full">AI confidence <span id="vConf"></span><input id="conf" type="range" min="20" max="90" value="50"></label>
@@ -169,7 +169,7 @@ const small = document.createElement('canvas'), sctx = small.getContext('2d', {w
 const CROPS = {
   citrus:{name:'Citrus',emoji:'🍊',note:'orange, mandarin',mode:'yolo',aiClass:'orange',p:{h1:15,h2:45,sat:55,val:45,area:40}},
   lemon: {name:'Lemon / Lime',emoji:'🍋',note:'yellow citrus',mode:'yolo',p:{h1:46,h2:68,sat:50,val:50,area:40}},
-  palm:  {name:'Palm oil',emoji:'🌴',note:'bunches – colour only, not AI-trained yet',mode:'color',p:{h1:350,h2:25,sat:50,val:25,area:60}},
+  palm:  {name:'Palm oil',emoji:'🌴',note:'fruit bunches (AI-trained)',mode:'yolo',model:'palm',conf:25,p:{h1:350,h2:25,sat:50,val:25,area:60}},
   apple: {name:'Apple',emoji:'🍎',note:'red apples',mode:'yolo',aiClass:'apple',p:{h1:345,h2:12,sat:50,val:30,area:40}},
   banana:{name:'Banana',emoji:'🍌',note:'bunches',mode:'ai',aiClass:'banana',p:{h1:46,h2:68,sat:50,val:50,area:60}},
   other: {name:'Other crop',emoji:'🥭',note:'mango, other tree fruit',mode:'yolo',p:{h1:15,h2:45,sat:55,val:45,area:40},learn:true}
@@ -182,13 +182,17 @@ let lastUrl=null, model=null, running=false, source=null, stream=null, facing='e
 let frozen=null, autoCount=0, crop=null, tracks=[], nextId=1, total=0, peak=0, t0=0, timerId=0, pendingFileCrop=null;
 const AI_CLASSES = new Set(['orange','apple','banana']);
 
-let yolo=null;
+let yolo=null, IN=960;
+const lb=document.createElement('canvas'), lbx=lb.getContext('2d',{willReadFrequently:true}); lb.width=lb.height=IN;
 ort.env.wasm.wasmPaths='https://cdn.jsdelivr.net/npm/onnxruntime-web@1.22.0/dist/';
-(async()=>{ const parts=[]; for(let i=0;;i++){ const r=await fetch('model/fruit.onnx.part'+i); if(!r.ok) break; parts.push(new Uint8Array(await r.arrayBuffer())); }
-  if(!parts.length) throw new Error('model files missing');
-  const buf=new Uint8Array(parts.reduce((a,p)=>a+p.length,0)); let o=0; for(const p of parts){ buf.set(p,o); o+=p.length; }
-  return ort.InferenceSession.create(buf,{executionProviders:['wasm']}); })().then(sess=>{ yolo=sess; $('status').textContent='Orchard AI ready.'; })
-  .catch(e => { console.error(e); $('status').textContent='Orchard AI failed to load – colour mode still works.'; });
+const M={orchard:{file:'fruit.onnx',IN:960,label:'Orchard AI',p:null}, palm:{file:'palm.onnx',IN:800,label:'Palm AI',p:null}};
+function loadModel(k){ const m=M[k]; if(!m.p) m.p=(async()=>{ const parts=[]; for(let i=0;;i++){ const r=await fetch('model/'+m.file+'.part'+i); if(!r.ok) break; parts.push(new Uint8Array(await r.arrayBuffer())); }
+    if(!parts.length) throw new Error('model files missing');
+    const buf=new Uint8Array(parts.reduce((a,q)=>a+q.length,0)); let o=0; for(const q of parts){ buf.set(q,o); o+=q.length; }
+    return ort.InferenceSession.create(buf,{executionProviders:['wasm']}); })().catch(e=>{ m.p=null; throw e; });
+  return m.p; }
+async function useModel(k){ const m=M[k]; try{ const sess=await loadModel(k); yolo=sess; IN=m.IN; lb.width=lb.height=IN; return true; }catch(e){ console.error(e); yolo=null; return false; } }
+useModel('orchard').then(ok=>{ $('status').textContent = ok ? 'Orchard AI ready.' : 'Orchard AI failed to load – colour mode still works.'; });
 cocoSsd.load({base:'lite_mobilenet_v2'}).then(m => { model=m; if(!yolo) $('status').textContent='Generic AI ready, loading Orchard AI…'; })
   .catch(() => { $('status').textContent='AI model unavailable – colour mode only.'; });
 
@@ -221,9 +225,11 @@ $('file').onchange = e => {
 
 async function startCounting(k, src, url){
   crop = CROPS[k];
+  const mk = crop.model||'orchard';
+  if (crop.mode==='yolo'){ $('status').textContent='Loading '+M[mk].label+'…'; const ok=await useModel(mk); $('status').textContent = ok ? M[mk].label+' ready.' : M[mk].label+' failed to load – using colour mode.'; }
   setPreset(crop.p);
   $('mode').value = (crop.mode==='yolo' && yolo) ? 'yolo' : (crop.mode==='ai' && model) ? 'ai' : (crop.mode==='yolo' && model) ? 'ai' : 'color';
-  $('conf').value = $('mode').value==='yolo' ? 45 : 50; $('fsize').value='1'; labels();
+  $('conf').value = $('mode').value==='yolo' ? (crop.conf||45) : 50; $('fsize').value='1'; labels();
   $('cropTitle').textContent = crop.emoji+' '+crop.name + ($('block').value ? ' · '+$('block').value : '');
   $('tip').textContent = crop.learn ? 'Tap a fruit on the video to teach its colour' : (src==='camera'?'Move slowly along the row':'');
   resetCount(); $('mstat').textContent = 'Starting…'; show('s2');
@@ -271,7 +277,7 @@ $('finish').onclick = async () => {
   const orig = (source==='image' && lastFile) ? lastFile : null; // the untouched photo you uploaded
   closeStream(); imgEl = (source==='image') ? imgEl : null;
   const rec = {k:Object.keys(CROPS).find(x=>CROPS[x]===crop), crop:crop.name, emoji:crop.emoji, block:$('block').value.trim(), total, peak, secs,
-    method:({yolo:'Orchard AI',ai:'Generic AI',color:'Colour'})[$('mode').value], settings:{h1:+$('h1').value,h2:+$('h2').value,sat:+$('sat').value,val:+$('val').value,area:+$('area').value},
+    method:({yolo:M[crop.model||'orchard'].label,ai:'Generic AI',color:'Colour'})[$('mode').value], settings:{h1:+$('h1').value,h2:+$('h2').value,sat:+$('sat').value,val:+$('val').value,area:+$('area').value},
     src:source, at:Date.now(), expected:null, snap, orig, auto: frozen?autoCount:null, added: frozen?frozen.filter(d=>d.manual).length:0, removed: frozen?Math.max(0,autoCount-(frozen.filter(d=>!d.manual).length)):0};
   await dbReady; await DB.put(rec);
   const all = await DB.all(); for (const old of all.slice(40)) await DB.del(old.id);   // keep latest 40
@@ -325,7 +331,6 @@ $('hist').addEventListener('click', e => { const d=e.target.closest('.h'); if(!d
 
 /* ---------- main loop ---------- */
 /* ---------- Orchard AI (YOLO11n, ONNX, runs in the browser) ---------- */
-const IN=960, lb=document.createElement('canvas'), lbx=lb.getContext('2d',{willReadFrequently:true}); lb.width=lb.height=IN;
 function iouB(a,b){ const x1=Math.max(a.x,b.x),y1=Math.max(a.y,b.y),x2=Math.min(a.x+a.w,b.x+b.w),y2=Math.min(a.y+a.h,b.y+b.h);
   const i=Math.max(0,x2-x1)*Math.max(0,y2-y1), u=a.w*a.h+b.w*b.h-i; return u?i/u:0; }
 function nms(d,th=0.5){ d.sort((a,b)=>b.s-a.s); const k=[]; for(const x of d){ if(k.every(y=>iouB(x,y)<th)) k.push(x);} return k; }
