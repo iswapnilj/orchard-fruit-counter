@@ -234,7 +234,7 @@ async function startCounting(k, src, url){
   if (crop.mode==='yolo'){ $('status').textContent='Loading '+M[mk].label+'…'; const ok=await useModel(mk); $('status').textContent = ok ? M[mk].label+' ready.' : M[mk].label+' failed to load – using colour mode.'; }
   setPreset(crop.p);
   $('mode').value = (crop.mode==='yolo' && yolo) ? 'yolo' : (crop.mode==='ai' && model) ? 'ai' : (crop.mode==='yolo' && model) ? 'ai' : 'color';
-  $('conf').value = $('mode').value==='yolo' ? (crop.conf||30) : 50; $('fsize').value='1'; labels();
+  $('conf').value = $('mode').value==='yolo' ? (crop.conf||25) : 50; $('fsize').value='1'; labels();
   $('cropTitle').textContent = crop.emoji+' '+crop.name + ($('block').value ? ' · '+$('block').value : '');
   $('tip').textContent = crop.learn ? 'Tap a fruit on the video to teach its colour' : (src==='camera'?'Move slowly along the row':'');
   resetCount(); $('mstat').textContent = 'Starting…'; show('s2');
