@@ -68,3 +68,25 @@ earlier "about 45" was an under-estimate; a few boxes land on grass/shadow). Tru
 Takeaways: much better on the fruit it trains on; still fails on a fruit type it has never seen
 (dates). Orchard default confidence is now 30%. No claim of 100% accuracy; field photos with true
 counts are needed for a real accuracy figure.
+
+## Round 5 – green citrus (not deployed)
+
+User-supplied green citrus photos (7, hand counts approximate) were counted by v4 with ~26% average
+error at conf 0.25 (large visible fruit found; small, shaded and leaf-hidden fruit missed). A v5 fine-tune
+adding 1,820 green lemon/pomelo photos (InriaXagriscienceFM, CC-BY-4.0) improved the green-lemon val set
+(mAP50 0.58 -> 0.70) but not the user's photos (25% vs 26%) and slightly hurt apple/kumquat test photos,
+so v4 stays. Orchard default confidence lowered to 25%.
+
+## Rounds 5–7 – green citrus and whole-tree photos (Dec 2026)
+
+Data added: BD lemon/pomelo (CC-BY-4.0, InriaXagriscienceFM) and **CitDet** whole-tree citrus (579 photos, ~42k boxes; original repo Apache-2.0, the Kaggle mirror lists no licence – verify before commercial use).
+
+| Model | CitDet held-out tree photos (60, tiled at native res): avg error / within 20% / corr | Green photos (7, hand counts), avg error |
+|---|---|---|
+| v4 (default, orchard) | 67% / 30% / 0.76 (conf 0.4) | 26% |
+| v6 (+CitDet crops) | 26% / 52% / 0.90 | 48% |
+| v7 (+BD green lemon, wider scale) = **Tree AI** | 26% / 53% / 0.90 | 54% |
+
+Finding: a single small model does not cover both close-up/large fruit and whole-tree/small fruit.
+Deployed as two models: **Orchard AI** (v4, default) and **Tree AI** (v7, optional "Whole tree, far away" setting, photos, native-resolution 1280 px tiles, ~10–15 s per photo).
+Not independent of tuning: thresholds were chosen on these same sets. True counts for the 7 green photos are hand counts.
