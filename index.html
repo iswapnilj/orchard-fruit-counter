@@ -113,7 +113,7 @@
         <label class="full">Method
           <select id="mode"><option value="yolo">Trained AI (orchards, oil palm)</option><option value="color">Colour counter</option><option value="ai">Generic AI (apple / orange / banana)</option></select></label>
         <label class="full">Fruit size in the picture
-          <select id="fsize"><option value="1">Normal</option><option value="0.5">Close-up (big fruit)</option><option value="2">Small / far away (slower)</option></select></label>
+          <select id="fsize"><option value="1">Normal</option><option value="0.5">Close-up (big fruit)</option><option value="2">Dense / many small fruit (slower)</option></select></label>
         <label class="full">AI confidence <span id="vConf"></span><input id="conf" type="range" min="20" max="90" value="50"></label>
         <label>Hue from <span id="vH1"></span><input id="h1" type="range" min="0" max="360"></label>
         <label>Hue to <span id="vH2"></span><input id="h2" type="range" min="0" max="360"></label>
@@ -197,6 +197,9 @@ function loadModel(k){ const m=M[k]; if(!m.p) m.p=(async()=>{ const parts=[]; fo
     return ort.InferenceSession.create(buf,{executionProviders:['wasm']}); })().catch(e=>{ m.p=null; throw e; });
   return m.p; }
 async function useModel(k){ const m=M[k]; try{ const sess=await loadModel(k); yolo=sess; IN=m.IN; lb.width=lb.height=IN; return true; }catch(e){ console.error(e); yolo=null; return false; } }
+function recount(){ if(source==='image' && !running && frozen){ frozen=null; autoCount=0; running=true; raf=requestAnimationFrame(loop); } }
+$('fsize').addEventListener('change',()=>{ if($('mode').value==='yolo'){ $('conf').value = +$('fsize').value>=2 ? 40 : (crop&&crop.conf||25); labels(); } recount(); });
+$('conf').addEventListener('change',recount);
 useModel('orchard').then(ok=>{ $('status').textContent = ok ? 'Orchard AI ready.' : 'Orchard AI failed to load – colour mode still works.'; });
 cocoSsd.load({base:'lite_mobilenet_v2'}).then(m => { model=m; if(!yolo) $('status').textContent='Generic AI ready, loading Orchard AI…'; })
   .catch(() => { $('status').textContent='AI model unavailable – colour mode only.'; });
@@ -356,8 +359,9 @@ async function yoloDetect(canvas,mult,conf){
   const W=canvas.width,H=canvas.height; let all=[];
   if (mult>=2){            // 2x2 overlapping tiles = twice the zoom, for small / distant fruit
     const tw=W*0.55, th=H*0.55;
+    all=await yoloRegion(canvas,0,0,W,H,1,conf);   // full frame too, so big fruit stay whole
     for(const ox of [0,W-tw]) for(const oy of [0,H-th]) all=all.concat(await yoloRegion(canvas,ox,oy,tw,th,1,conf));
-    all=nms(all,0.4);
+    all=nms(all,0.5);
   } else all=await yoloRegion(canvas,0,0,W,H,mult,conf);
   return all.map(r=>({x:Math.max(0,r.x),y:Math.max(0,r.y),w:r.w,h:r.h}));
 }
