@@ -4,6 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#0f1a12">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <title>Orchard Fruit Counter</title>
 <style>
@@ -184,6 +188,7 @@ const AI_CLASSES = new Set(['orange','apple','banana']);
 
 let yolo=null, IN=960;
 const lb=document.createElement('canvas'), lbx=lb.getContext('2d',{willReadFrequently:true}); lb.width=lb.height=IN;
+if('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(()=>{});
 ort.env.wasm.wasmPaths='https://cdn.jsdelivr.net/npm/onnxruntime-web@1.22.0/dist/';
 const M={orchard:{file:'fruit.onnx',IN:960,label:'Orchard AI',p:null}, palm:{file:'palm.onnx',IN:800,label:'Palm AI',p:null}};
 function loadModel(k){ const m=M[k]; if(!m.p) m.p=(async()=>{ const parts=[]; for(let i=0;;i++){ const r=await fetch('model/'+m.file+'.part'+i); if(!r.ok) break; parts.push(new Uint8Array(await r.arrayBuffer())); }
