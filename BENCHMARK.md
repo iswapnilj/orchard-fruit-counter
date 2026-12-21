@@ -87,6 +87,8 @@ Data added: BD lemon/pomelo (CC-BY-4.0, InriaXagriscienceFM) and **CitDet** whol
 | v6 (+CitDet crops) | 26% / 52% / 0.90 | 48% |
 | v7 (+BD green lemon, wider scale) = **Tree AI** | 26% / 53% / 0.90 | 54% |
 
+| v8 (+Orange-on-Tree phone photos, CC-BY-4.0) = **Tree AI (current)** | 25% / 53% / 0.91 | 39% (tiled 30%) |
+
 Finding: a single small model does not cover both close-up/large fruit and whole-tree/small fruit.
-Deployed as two models: **Orchard AI** (v4, default) and **Tree AI** (v7, optional "Whole tree, far away" setting, photos, native-resolution 1280 px tiles, ~10–15 s per photo).
+Deployed as two models: **Orchard AI** (v4, default) and **Tree AI** (v8, optional "Whole tree, far away" setting, photos, native-resolution 1280 px tiles, ~10–15 s per photo).
 Not independent of tuning: thresholds were chosen on these same sets. True counts for the 7 green photos are hand counts.
