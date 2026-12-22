@@ -92,3 +92,15 @@ Data added: BD lemon/pomelo (CC-BY-4.0, InriaXagriscienceFM) and **CitDet** whol
 Finding: a single small model does not cover both close-up/large fruit and whole-tree/small fruit.
 Deployed as two models: **Orchard AI** (v4, default) and **Tree AI** (v8, optional "Whole tree, far away" setting, photos, native-resolution 1280 px tiles, ~10–15 s per photo).
 Not independent of tuning: thresholds were chosen on these same sets. True counts for the 7 green photos are hand counts.
+
+
+## Rounds 9-10 - YOLO11s Tree AI (deployed as the whole-tree mode)
+Trained a larger YOLO11s (COCO-pretrained) on all data so far: orchard, litchi, kumquat, mango, green lemon/pomelo, CitDet tree crops, Orange-on-Tree phone photos (9,830 train / 2,134 val images). Round 10 continued round 9 for 8 more epochs.
+
+| Model | Val mAP50 | 60 CitDet tree photos (conf 0.4): avg error / within 20% | 7 green photos tiled: avg error | Speed per 960 px tile in browser |
+|---|---|---|---|---|
+| Round 8 (nano) | 0.855 | 25% / 53% | 30% | ~0.33 s |
+| Round 9 (small) | 0.886 | 24% / 55% | 19-23% | ~1.1 s |
+| **Round 10 (small), live as Tree AI** | **0.899** | **21% / 58%** | **13%** | ~1.1 s |
+
+Caveats: thresholds were tuned on the same photos; my counts for the 7 green photos are rough hand counts; ~3x slower than the nano model, so whole-tree mode on a phone can take about a minute per photo. It still miscounts the two-kumquat and clementine-pair test photos, so the default Orchard AI (round 4 nano) stays the default for close-ups and live camera. Licences: CitDet Kaggle mirror lists none (upstream Apache-2.0); Project-AgML orchard sets not reviewed; Orange-on-Tree, BD lemon/pomelo, litchi, mango, kumquat, palm sets are CC-BY-4.0.

@@ -113,7 +113,7 @@
         <label class="full">Method
           <select id="mode"><option value="yolo">Trained AI (orchards, oil palm)</option><option value="color">Colour counter</option><option value="ai">Generic AI (apple / orange / banana)</option></select></label>
         <label class="full">Fruit size in the picture
-          <select id="fsize"><option value="1">Normal</option><option value="0.5">Close-up (big fruit)</option><option value="2">Dense / many small fruit (slower)</option><option value="3">Whole tree, far away (photos, slowest)</option></select></label>
+          <select id="fsize"><option value="1">Normal</option><option value="0.5">Close-up (big fruit)</option><option value="2">Dense / many small fruit (slower)</option><option value="3">Whole tree, far away (photos only, slow: about a minute)</option></select></label>
         <label class="full">AI confidence <span id="vConf"></span><input id="conf" type="range" min="20" max="90" value="50"></label>
         <label>Hue from <span id="vH1"></span><input id="h1" type="range" min="0" max="360"></label>
         <label>Hue to <span id="vH2"></span><input id="h2" type="range" min="0" max="360"></label>
@@ -190,7 +190,7 @@ let yolo=null, IN=960;
 const lb=document.createElement('canvas'), lbx=lb.getContext('2d',{willReadFrequently:true}); lb.width=lb.height=IN;
 if('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(()=>{});
 ort.env.wasm.wasmPaths='https://cdn.jsdelivr.net/npm/onnxruntime-web@1.22.0/dist/';
-const M={orchard:{file:'fruit.onnx',IN:960,label:'Orchard AI',p:null}, palm:{file:'palm.onnx',IN:800,label:'Palm AI',p:null}, tree:{file:'tree.onnx',IN:960,label:'Tree AI',p:null}};
+const M={orchard:{file:'fruit.onnx',IN:960,label:'Orchard AI',p:null}, palm:{file:'palm.onnx',IN:800,label:'Palm AI',p:null}, tree:{file:'tree2.onnx',IN:960,label:'Tree AI',p:null}};
 function loadModel(k){ const m=M[k]; if(!m.p) m.p=(async()=>{ const parts=[]; for(let i=0;;i++){ const r=await fetch('model/'+m.file+'.part'+i); if(!r.ok) break; parts.push(new Uint8Array(await r.arrayBuffer())); }
     if(!parts.length) throw new Error('model files missing');
     const buf=new Uint8Array(parts.reduce((a,q)=>a+q.length,0)); let o=0; for(const q of parts){ buf.set(q,o); o+=q.length; }
@@ -199,7 +199,7 @@ function loadModel(k){ const m=M[k]; if(!m.p) m.p=(async()=>{ const parts=[]; fo
 async function useModel(k){ const m=M[k]; try{ const sess=await loadModel(k); yolo=sess; IN=m.IN; lb.width=lb.height=IN; return true; }catch(e){ console.error(e); yolo=null; return false; } }
 function recount(){ if(source==='image' && !running && frozen){ frozen=null; autoCount=0; running=true; raf=requestAnimationFrame(loop); } }
 $('fsize').addEventListener('change',async()=>{ if($('mode').value==='yolo'){ const v=+$('fsize').value;
-    $('conf').value = v>=3 ? 35 : v>=2 ? 40 : (crop&&crop.conf||25); labels();
+    $('conf').value = v>=3 ? 40 : v>=2 ? 40 : (crop&&crop.conf||25); labels();
     $('status').textContent = v>=3 ? 'Loading Tree AI…' : ''; await useModel(v>=3 ? 'tree' : ((crop&&crop.model)||'orchard')); $('status').textContent=''; }
   recount(); });
 $('conf').addEventListener('change',recount);
