@@ -145,6 +145,7 @@
     </div>
     <div class="row" style="margin-top:10px">
       <button class="btn" id="shareImg" style="flex:1">📤 Share / save photo</button>
+      <button class="btn" id="fbBtn" style="flex:1;display:none">💬 Send feedback</button>
     </div>
     <div id="saved" style="font-size:12px;color:var(--ok);margin-top:8px">✓ Saved on this phone</div>
     <div class="hist">Saved counts (tap to open)</div>
@@ -312,7 +313,10 @@ async function showResult(r, fromHist){
   $('shareImg').textContent = r.orig ? '📤 Share / save original photo' : '📤 Share / save image';
   await renderHist(r.id);
   show('s3');
+  appPost({type:'result',crop:r.crop,total:r.total,auto:r.auto??null,added:r.added||0,removed:r.removed||0,expected:r.expected??null,method:r.method,secs:r.secs,src:r.src,at:r.at,fsize:$('fsize')?+$('fsize').value:null,conf:$('conf')?+$('conf').value:null});
 }
+function appPost(o){ try{ if(window.ReactNativeWebView) window.ReactNativeWebView.postMessage(JSON.stringify(o)); }catch(e){} }
+function blobToB64(b){ return new Promise(res=>{ const f=new FileReader(); f.onload=()=>res(String(f.result).split(',')[1]); f.readAsDataURL(b); }); }
 function showAcc(r){
   if (r.expected==null || r.expected==='') { $('acc').textContent=''; return; }
   const diff=r.total-r.expected, pct = r.expected? Math.round(Math.abs(diff)/r.expected*100) : 0;
@@ -322,10 +326,12 @@ $('expected').addEventListener('input', async () => {
   if (!current) return; const v=$('expected').value;
   current.expected = v==='' ? null : +v; showAcc(current); await DB.put(current);
 });
+if (window.ReactNativeWebView) { $('fbBtn').style.display=''; $('fbBtn').onclick=()=>appPost({type:'feedback'}); }
 $('shareImg').onclick = async () => {
   if (!current) return;
   const blob = current.orig || current.snap, ext = (blob.type||'image/jpeg').split('/')[1].replace('jpeg','jpg');
   const name = `${current.crop.replace(/\W+/g,'-')}_${current.total}counted${current.expected!=null?'_real'+current.expected:''}_${current.at}.${ext}`;
+  if (window.ReactNativeWebView) { appPost({type:'share',name,mime:blob.type||'image/jpeg',data:await blobToB64(blob),text:`${current.crop}: counted ${current.total}${current.expected!=null?' (real '+current.expected+')':''}`}); return; }
   const file = new File([blob], name, {type: blob.type||'image/jpeg'});
   try{
     if (navigator.canShare && navigator.canShare({files:[file]})) { await navigator.share({files:[file], title:'Fruit count', text:`${current.crop}: counted ${current.total}${current.expected!=null?' (real '+current.expected+')':''}`}); return; }
