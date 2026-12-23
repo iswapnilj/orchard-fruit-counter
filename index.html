@@ -67,6 +67,11 @@
   .acts{display:flex;gap:10px;padding:12px 16px calc(12px + env(safe-area-inset-bottom))}
   .acts button{flex:1}
   input[type=file]{display:none}
+  .y-card{background:var(--card);border-radius:14px;padding:12px 14px;margin:0 16px 10px}
+  .y-big{font-size:34px;font-weight:800;color:var(--ok);font-variant-numeric:tabular-nums}
+  .y-row{display:flex;gap:8px}.y-row>label{flex:1;font-size:12px;color:var(--mute);display:flex;flex-direction:column;gap:4px}
+  .y-row input,#yBlock{font:inherit;background:var(--card2);color:var(--ink);border:0;border-radius:10px;padding:10px;width:100%}
+  .y-note{font-size:12px;color:var(--mute);margin-top:6px;line-height:1.4}
   .seg{display:flex;background:var(--card);border-radius:14px;padding:4px;gap:4px}
   .seg button{flex:1;border:0;border-radius:11px;padding:11px 6px;font:inherit;color:var(--mute);background:transparent}
   .seg button.on{background:var(--ok);color:#06210f;font-weight:700}
@@ -86,6 +91,7 @@
   <div class="crops" id="crops" style="overflow:visible"></div>
   <div class="opts" style="margin-top:0">
     <input id="block" type="text" placeholder="Block / tree / row name (optional)">
+    <button class="btn" id="openYield" type="button" style="padding:12px">📊 Block yield estimate</button>
   </div>
 </section>
 
@@ -148,6 +154,7 @@
       <button class="btn" id="fbBtn" style="flex:1;display:none">💬 Send feedback</button>
     </div>
     <div id="saved" style="font-size:12px;color:var(--ok);margin-top:8px">✓ Saved on this phone</div>
+    <button class="btn" id="toYield" type="button" style="width:100%;margin-top:8px">📊 Block yield estimate</button>
     <div class="hist">Saved counts (tap to open)</div>
     <div id="hist"></div>
   </div>
@@ -155,6 +162,28 @@
     <button class="btn" id="again">↻ Count again</button>
     <button class="main" id="newcrop" style="padding:12px">Choose crop</button>
   </div>
+</section>
+
+<!-- 4. BLOCK YIELD ESTIMATE -->
+<section id="s4" class="screen" style="overflow-y:auto">
+  <h1>📊 Block yield estimate</h1>
+  <p class="sub">Count a sample of trees in a block (one saved count = one tree). The app scales it up and shows a range, not a single over-confident number.</p>
+  <div class="y-card">
+    <label style="font-size:12px;color:var(--mute)">Block (set the name on the first screen before counting)</label>
+    <select id="yBlock"></select>
+    <div class="y-row" style="margin-top:10px">
+      <label>Trees in block<input id="yN" type="number" inputmode="numeric" min="1" placeholder="e.g. 600"></label>
+      <label>Avg fruit weight (g)<input id="yW" type="number" inputmode="decimal" min="0" placeholder="e.g. 180"></label>
+      <label>Area (ha)<input id="yA" type="number" inputmode="decimal" min="0" placeholder="optional"></label>
+    </div>
+  </div>
+  <div class="y-card" id="yOut"></div>
+  <div class="y-card">
+    <div class="row"><button class="btn" id="yCsv" style="flex:1">⬇ CSV</button><button class="btn" id="yGeo" style="flex:1">🗺 GeoJSON</button></div>
+    <label style="display:flex;gap:8px;align-items:center;margin-top:10px;font-size:13px;color:var(--mute)"><input type="checkbox" id="yGps"> Tag each count with GPS location</label>
+    <div class="y-note">Tip: for 3 or more samples, type the real hand count on the result screen. The app then measures its own bias (missed or hidden fruit) and corrects the estimate.</div>
+  </div>
+  <div class="acts"><button class="main" id="yBack" style="padding:12px">← Back</button></div>
 </section>
 
 <video id="vid" playsinline muted style="display:none"></video>
@@ -291,8 +320,9 @@ $('finish').onclick = async () => {
   const rec = {k:Object.keys(CROPS).find(x=>CROPS[x]===crop), crop:crop.name, emoji:crop.emoji, block:$('block').value.trim(), total, peak, secs,
     method:({yolo:M[crop.model||'orchard'].label,ai:'Generic AI',color:'Colour'})[$('mode').value], settings:{h1:+$('h1').value,h2:+$('h2').value,sat:+$('sat').value,val:+$('val').value,area:+$('area').value},
     src:source, at:Date.now(), expected:null, snap, orig, auto: frozen?autoCount:null, added: frozen?frozen.filter(d=>d.manual).length:0, removed: frozen?Math.max(0,autoCount-(frozen.filter(d=>!d.manual).length)):0};
+  const fix = await getFix(); if (fix) Object.assign(rec, fix);
   await dbReady; await DB.put(rec);
-  const all = await DB.all(); for (const old of all.slice(40)) await DB.del(old.id);   // keep latest 40
+  const all = await DB.all(); for (const old of all.slice(40,300)) { if (old.orig) { old.orig=null; await DB.put(old); } } for (const old of all.slice(300)) await DB.del(old.id);   // keep counts for 300, full photos for the latest 40
   showResult(rec, false);
 };
 $('again').onclick = () => startCounting(current.k, current.fromHist ? 'camera' : source, lastUrl);
@@ -500,6 +530,74 @@ view.addEventListener('click', e => {
   $('tip').textContent='Colour learned – counting similar fruit';
 });
 labels();
+
+
+/* ---------- block yield estimate (sampling + calibration + range) ---------- */
+const TCRIT={1:12.71,2:4.30,3:3.18,4:2.78,5:2.57,6:2.45,7:2.36,8:2.31,9:2.26,10:2.23,12:2.18,15:2.13,20:2.09,30:2.04};
+function tcrit(df){ if(df<1) return NaN; const ks=Object.keys(TCRIT).map(Number); let k=ks[0]; for(const x of ks){ if(x<=df) k=x; } return df>30?1.96:TCRIT[k]; }
+const yKey = b => 'yield.'+b;
+const yLoad = b => { try{ return JSON.parse(localStorage.getItem(yKey(b))||'{}'); }catch(e){ return {}; } };
+const ySave = (b,o) => localStorage.setItem(yKey(b), JSON.stringify(o));
+async function yRecs(){ await dbReady; const b=$('yBlock').value; return (await DB.all()).filter(r => (r.block||'(no name)')===b); }
+function yStats(recs, N){
+  const pairs = recs.filter(r => r.expected!=null && r.total>0);
+  const f = pairs.length>=3 ? pairs.reduce((a,r)=>a+r.expected,0)/pairs.reduce((a,r)=>a+r.total,0) : 1;
+  const xs = recs.map(r => r.expected!=null ? r.expected : r.total*f);
+  const n = xs.length, mean = n? xs.reduce((a,b)=>a+b,0)/n : 0;
+  const sd = n>1 ? Math.sqrt(xs.reduce((a,x)=>a+(x-mean)**2,0)/(n-1)) : NaN;
+  let se = n>1 ? sd/Math.sqrt(n) : NaN; if (N && n>1 && n<N) se *= Math.sqrt(1-n/N);
+  return {n, mean, sd, se, f, calibrated: pairs.length>=3, pairs: pairs.length};
+}
+async function yRender(){
+  const b=$('yBlock').value, cfg=yLoad(b); $('yN').value=cfg.N??''; $('yW').value=cfg.W??''; $('yA').value=cfg.A??'';
+  const recs=await yRecs(); const N=+$('yN').value||0, W=+$('yW').value||0, A=+$('yA').value||0;
+  if(!recs.length){ $('yOut').innerHTML='<div class="y-note">No saved counts for this block yet. Type a block name on the first screen, count a few trees, and come back.</div>'; return; }
+  const st=yStats(recs,N), fmt=x=>Math.round(x).toLocaleString();
+  let h=`<div class="y-note">${st.n} sample${st.n>1?'s':''} · average ${st.mean.toFixed(1)} fruit per tree${isNaN(st.sd)?'':' (± '+st.sd.toFixed(1)+')'}</div>`;
+  if(N){
+    const tot=st.mean*N, tc=tcrit(st.n-1), half=isNaN(st.se)?NaN:tc*st.se*N;
+    h+=`<div class="y-big">${fmt(tot)} <span style="font-size:15px;font-weight:600;color:var(--mute)">fruit in block</span></div>`;
+    if(!isNaN(half)) h+=`<div style="color:var(--ink)">95% range: ${fmt(Math.max(0,tot-half))} – ${fmt(tot+half)} <span style="color:var(--mute)">(±${Math.round(half/tot*100)}%)</span></div>`;
+    else h+=`<div class="y-note">Count at least 2 trees to see a range.</div>`;
+    if(W){ const kg=tot*W/1000; h+=`<div style="margin-top:6px">≈ <b>${(kg/1000).toFixed(2)} t</b> (${fmt(kg)} kg)${A?` · ${(kg/1000/A).toFixed(2)} t/ha`:''}</div>`; }
+  } else h+='<div class="y-note">Enter the number of trees in the block to scale up.</div>';
+  h+=`<div class="y-note">${st.calibrated?`Bias correction: the app's count × ${st.f.toFixed(2)} (from ${st.pairs} trees you counted by hand).`:`No bias correction yet (${st.pairs}/3 hand-counted trees). Fruit hidden by leaves is usually missed, so treat the estimate as a lower bound.`}</div>`;
+  if(st.n<5) h+='<div class="y-note" style="color:var(--acc)">Fewer than 5 samples: the range is very wide. Aim for 10–30 trees spread across the block.</div>';
+  $('yOut').innerHTML=h;
+}
+async function yOpen(){
+  await dbReady; const names=[...new Set((await DB.all()).map(r=>r.block||'(no name)'))];
+  $('yBlock').innerHTML = names.length? names.map(n=>`<option>${n.replace(/</g,'&lt;')}</option>`).join('') : '<option>(no name)</option>';
+  const last=$('block').value.trim(); if(last && names.includes(last)) $('yBlock').value=last;
+  $('yGps').checked = localStorage.getItem('gps')==='1';
+  await yRender(); show('s4');
+}
+$('openYield').onclick = yOpen; $('toYield').onclick = () => { if(current&&current.block) $('block').value=current.block; yOpen(); };
+$('yBack').onclick = () => show('s1');
+$('yBlock').onchange = yRender;
+['yN','yW','yA'].forEach(id => $(id).addEventListener('input', async () => { ySave($('yBlock').value,{N:+$('yN').value||null,W:+$('yW').value||null,A:+$('yA').value||null}); await yRender(); }));
+$('yGps').onchange = () => { localStorage.setItem('gps',$('yGps').checked?'1':'0'); if($('yGps').checked) appPost({type:'needLocation'}); };
+function downloadText(name, mime, text){
+  if (window.ReactNativeWebView) { appPost({type:'share',name,mime,data:btoa(unescape(encodeURIComponent(text))),text:name}); return; }
+  const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([text],{type:mime})); a.download=name; document.body.appendChild(a); a.click(); a.remove();
+}
+const csvq = v => '"'+String(v??'').replace(/"/g,'""')+'"';
+$('yCsv').onclick = async () => {
+  const recs=await yRecs(); const cfg=yLoad($('yBlock').value), st=yStats(recs,cfg.N||0);
+  const rows=[['time','block','crop','app_count','auto_count','added','removed','true_count','method','lat','lon','gps_accuracy_m']];
+  recs.forEach(r=>rows.push([new Date(r.at).toISOString(),r.block||'',r.crop,r.total,r.auto??'',r.added||0,r.removed||0,r.expected??'',r.method,r.lat??'',r.lon??'',r.acc??'']));
+  let t=rows.map(r=>r.map(csvq).join(',')).join('\n');
+  if(cfg.N) t+=`\n\n"summary","trees_in_block",${cfg.N},"samples",${st.n},"mean_per_tree",${st.mean.toFixed(2)},"bias_factor",${st.f.toFixed(3)}`;
+  downloadText(`fruit-counts_${($('yBlock').value||'block').replace(/\W+/g,'-')}.csv`,'text/csv',t);
+};
+$('yGeo').onclick = async () => {
+  const recs=(await yRecs()).filter(r=>r.lat!=null);
+  if(!recs.length){ alert('No GPS-tagged counts in this block yet. Tick "Tag each count with GPS location" and count again.'); return; }
+  const gj={type:'FeatureCollection',features:recs.map(r=>({type:'Feature',geometry:{type:'Point',coordinates:[r.lon,r.lat]},properties:{time:new Date(r.at).toISOString(),block:r.block||'',crop:r.crop,count:r.expected??r.total,app_count:r.total,true_count:r.expected??null,accuracy_m:r.acc??null}}))};
+  downloadText(`fruit-counts_${($('yBlock').value||'block').replace(/\W+/g,'-')}.geojson`,'application/geo+json',JSON.stringify(gj));
+};
+/* optional GPS tag at save time */
+function getFix(){ return new Promise(res=>{ if(localStorage.getItem('gps')!=='1'||!navigator.geolocation) return res(null); navigator.geolocation.getCurrentPosition(p=>res({lat:+p.coords.latitude.toFixed(6),lon:+p.coords.longitude.toFixed(6),acc:Math.round(p.coords.accuracy)}),()=>res(null),{enableHighAccuracy:true,timeout:4000,maximumAge:30000}); }); }
 })();
 </script>
 </body>
