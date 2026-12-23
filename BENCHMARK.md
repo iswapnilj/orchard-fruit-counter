@@ -104,3 +104,14 @@ Trained a larger YOLO11s (COCO-pretrained) on all data so far: orchard, litchi, 
 | **Round 10 (small), live as Tree AI** | **0.899** | **21% / 58%** | **13%** | ~1.1 s |
 
 Caveats: thresholds were tuned on the same photos; my counts for the 7 green photos are rough hand counts; ~3x slower than the nano model, so whole-tree mode on a phone can take about a minute per photo. It still miscounts the two-kumquat and clementine-pair test photos, so the default Orchard AI (round 4 nano) stays the default for close-ups and live camera. Licences: CitDet Kaggle mirror lists none (upstream Apache-2.0); Project-AgML orchard sets not reviewed; Orange-on-Tree, BD lemon/pomelo, litchi, mango, kumquat, palm sets are CC-BY-4.0.
+
+## Round 11 - green citrus data (not deployed)
+Added the Kaggle "Citrusfruit" set (CC0; 349 photos of unripe mandarins on the tree, single fruit held against white paper, repeated 3x, plus ~1,500 ripe/ground photos) and continued round 10 for 5 epochs.
+
+| | Round 10 (live Tree AI) | Round 11 |
+|---|---|---|
+| 60 tree photos, avg error (conf 0.4) | 21% | 21% |
+| 7 green photos, tiled (conf 0.3 / 0.4) | 13% / 13% | 11% / 17% |
+| 7 green photos, normal mode (conf 0.2) | 27% | 25% |
+
+Differences are within noise on 7 photos, and the new green photos are single close-ups, not dense green clusters, so nothing was deployed. What would help: your own green citrus photos with true counts.
