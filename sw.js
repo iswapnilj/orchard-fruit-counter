@@ -1,20 +1,26 @@
 // Pages/code cache changes every release; the big, rarely-changing files (AI models, CDN libraries,
 // icons) live in a separate cache that survives updates so field phones do not re-download ~60 MB.
-const PAGES='pages-v11', STATIC='static-v1';
+const PAGES='pages-v14', STATIC='static-v1';
 // Warm the cache on first install so the palm model also works offline (whole-tree model stays on demand).
 const PRE=['model/palm.onnx.part0','model/palm.onnx.part1','model/palm.onnx.part2','model/palm.onnx.part3','model/palm.onnx.part4','icon-192.png','icon-512.png'];
-self.addEventListener('install',e=>{self.skipWaiting();e.waitUntil(caches.open(STATIC).then(c=>Promise.all(PRE.map(u=>c.add(u).catch(()=>{})))))});
+// The page itself goes in at install time, otherwise the app cannot open offline after its very first launch.
+self.addEventListener('install',e=>{self.skipWaiting();e.waitUntil(Promise.all([caches.open(PAGES).then(c=>Promise.all(['./','manifest.webmanifest'].map(u=>c.add(u).catch(()=>{})))),caches.open(STATIC).then(c=>Promise.all(PRE.map(u=>c.add(u).catch(()=>{}))))]))});
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x!==PAGES&&x!==STATIC).map(x=>caches.delete(x)))).then(()=>self.clients.claim())));
+const isCdn=u=>u.hostname==='cdn.jsdelivr.net'||u.hostname==='storage.googleapis.com'||u.hostname.endsWith('tfhub.dev')||u.hostname.endsWith('kaggle.com');
+const isHeavy=u=>isCdn(u)||u.pathname.includes('/model/')||/icon-\d+\.png$/.test(u.pathname);
+self.addEventListener('message',e=>{ const list=e.data&&e.data.cache; if(!list) return; e.waitUntil(caches.open(STATIC).then(async c=>{
+  for(const url of list){ const u=new URL(url); if(!isHeavy(u)||(u.origin!==location.origin&&!isCdn(u))) continue;
+    if(await c.match(url)) continue; try{ const n=await fetch(url); if(n.ok) await c.put(url,n); }catch(_){} } })); });
 self.addEventListener('fetch',e=>{
   const r=e.request; if(r.method!=='GET')return;
   const u=new URL(r.url);
-  const cdn=u.hostname==='cdn.jsdelivr.net'||u.hostname==='storage.googleapis.com'||u.hostname.endsWith('tfhub.dev')||u.hostname.endsWith('kaggle.com');
+  const cdn=isCdn(u);
   if(u.origin!==location.origin&&!cdn)return;
   const isPage=r.mode==='navigate'||u.pathname.endsWith('/index.html')||u.pathname.endsWith('/sw.js');
-  const heavy=cdn||u.pathname.includes('/model/')||/icon-\d+\.png$/.test(u.pathname);
+  const heavy=isHeavy(u);
   e.respondWith((async()=>{
     const c=await caches.open(heavy?STATIC:PAGES);
-    if(isPage){ try{const n=await fetch(r);if(n.ok)c.put(r,n.clone());return n}catch(_){return (await c.match(r))||(await c.match('./'))||Response.error()} }
+    if(isPage){ try{const n=await fetch(r);if(n.ok)c.put(r,n.clone());return n}catch(_){return (await c.match(r,{ignoreSearch:true}))||(await c.match('./'))||Response.error()} }
     const hit=await c.match(r); if(hit)return hit;
     const n=await fetch(r); if(n.ok||n.type==='opaque')c.put(r,n.clone()); return n;
   })());

@@ -220,11 +220,17 @@ const AI_CLASSES = new Set(['orange','apple','banana']);
 
 let yolo=null, IN=960;
 const lb=document.createElement('canvas'), lbx=lb.getContext('2d',{willReadFrequently:true}); lb.width=lb.height=IN;
-if('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(()=>{});
+if('serviceWorker' in navigator){
+  navigator.serviceWorker.register('sw.js').catch(()=>{});
+  // files loaded before the worker took control are not cached yet: hand it the list so offline works after one launch
+  const keep=()=>navigator.serviceWorker.ready.then(r=>r.active&&r.active.postMessage({cache:performance.getEntriesByType('resource').map(e=>e.name)})).catch(()=>{});
+  window.addEventListener('load',()=>{ setTimeout(keep,3000); setTimeout(keep,25000); });
+}
 ort.env.wasm.wasmPaths='https://cdn.jsdelivr.net/npm/onnxruntime-web@1.22.0/dist/';
-const M={orchard:{file:'fruit.onnx',IN:960,label:'Orchard AI',p:null}, palm:{file:'palm.onnx',IN:800,label:'Palm AI',p:null}, tree:{file:'tree2.onnx',IN:960,label:'Tree AI',p:null}};
-function loadModel(k){ const m=M[k]; if(!m.p) m.p=(async()=>{ const parts=[]; for(let i=0;;i++){ const r=await fetch('model/'+m.file+'.part'+i); if(!r.ok) break; parts.push(new Uint8Array(await r.arrayBuffer())); }
-    if(!parts.length) throw new Error('model files missing');
+const M={orchard:{file:'fruit.onnx',parts:5,IN:960,label:'Orchard AI',p:null}, palm:{file:'palm.onnx',parts:5,IN:800,label:'Palm AI',p:null}, tree:{file:'tree2.onnx',parts:15,IN:960,label:'Tree AI',p:null}};
+function loadModel(k){ const m=M[k]; if(!m.p) m.p=(async()=>{ const parts=[];
+    // the count is fixed (not "until 404"): offline, asking for one file too many throws instead of returning 404
+    for(let i=0;i<m.parts;i++){ const r=await fetch('model/'+m.file+'.part'+i); if(!r.ok) throw new Error('model file '+i+' missing'); parts.push(new Uint8Array(await r.arrayBuffer())); }
     const buf=new Uint8Array(parts.reduce((a,q)=>a+q.length,0)); let o=0; for(const q of parts){ buf.set(q,o); o+=q.length; }
     return ort.InferenceSession.create(buf,{executionProviders:['wasm']}); })().catch(e=>{ m.p=null; throw e; });
   return m.p; }
@@ -258,7 +264,12 @@ function setPreset(p){ $('h1').value=p.h1;$('h2').value=p.h2;$('sat').value=p.sa
 
 function setMode(f){ $('modeHint').textContent=f?'Tap a crop, then choose a photo or video from your phone.':'Tap a crop below to open the camera and start counting.'; $('useFile').checked=f; $('mFile').classList.toggle('on',f); $('mCam').classList.toggle('on',!f); }
 $('mCam').onclick=()=>setMode(false); $('mFile').onclick=()=>setMode(true);
-function show(id){ document.querySelectorAll('.screen').forEach(s => s.classList.toggle('on', s.id===id)); }
+function show(id){ const was=document.querySelector('.screen.on')?.id; document.querySelectorAll('.screen').forEach(s => s.classList.toggle('on', s.id===id));
+  if(was==='s1' && id!=='s1' && history.state!=='fc') history.pushState('fc','');     // so the phone's Back button returns to the crop list
+  appPost({type:'screen',id}); }
+function goHome(){ const id=document.querySelector('.screen.on').id; if(id==='s2'){ if(finishing) return; stopSession(); } $('status').textContent=''; show('s1'); }
+window.fcBack = goHome;
+window.addEventListener('popstate', () => { if(document.querySelector('.screen.on').id!=='s1') goHome(); });
 
 /* ---------- flow ---------- */
 $('crops').addEventListener('click', e => {
@@ -319,7 +330,7 @@ $('reset').onclick = () => { if(finishing) return; t0=Date.now(); finishWhenDone
   if (source==='image') return recount();
   gen++; resetCount(); if (source==='video') analyseVideo(gen); };
 function stopSession(){ gen++; running=false; cancelAnimationFrame(raf); clearInterval(timerId); closeStream(); progress(null); }
-$('cancel').onclick = () => { if(finishing) return; stopSession(); $('status').textContent=''; show('s1'); };
+$('cancel').onclick = goHome;
 document.addEventListener('visibilitychange', async () => { if(!document.hidden && running && source==='camera'){ const t=stream&&stream.getVideoTracks()[0]; try{ if(!t||t.readyState!=='live') await openCamera(); else await vid.play(); }catch(e){} } });
 function progress(f){ $('prog').style.display = f==null?'none':'block'; if(f!=null) $('prog').firstElementChild.style.width=Math.round(f*100)+'%'; }
 function resetCount(){ frozen=null; autoCount=0; tracker.reset(); lastDet=0; total=0; peak=0; $('nTotal').textContent=0; $('nView').textContent=0; }
