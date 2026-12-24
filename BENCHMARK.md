@@ -115,3 +115,31 @@ Added the Kaggle "Citrusfruit" set (CC0; 349 photos of unripe mandarins on the t
 | 7 green photos, normal mode (conf 0.2) | 27% | 25% |
 
 Differences are within noise on 7 photos, and the new green photos are single close-ups, not dense green clusters, so nothing was deployed. What would help: your own green citrus photos with true counts.
+
+## Live / video counting (tracker), 2026-12-24
+
+Detector accuracy is only half of a live count: the other half is counting each fruit once while the camera moves.
+Measured with a simulation (`fruit-train/track/`): a hand-held camera pans across annotated CitDet tree photos, and the
+"detector" is the ground truth with 20% random misses, box jitter and occasional false boxes. Error = |counted − true| / true,
+averaged over 3 pan speeds × 3 detection rates (fast to slow phone).
+
+| Tracker | Mean count error |
+|---|---|
+| Previous (nearest box, 4 sightings) | 70% (slow pan over-counted 2.3×; slow phone under-counted up to 89%) |
+| New (camera-motion compensated, one-to-one matching, remembers off-screen fruit) | **22%** on photos not used for tuning |
+
+This isolates the tracker. A real walk-through also has detector errors, motion blur and depth (near/far rows), so expect
+worse in the orchard. It has not been measured in a real orchard. Uploaded videos are now analysed frame by frame at
+5 frames per second, so the count no longer depends on phone speed and a video is no longer counted again when it loops.
+
+## Date palm and pomegranate (2026-12-24)
+
+One small model (YOLO11n, 640 px), trained on the open Project-AgML date cluster and pomegranate growth sets (CC BY 4.0).
+Test photos are held-out rows from the same sources, so these figures are optimistic.
+
+| Test set | Photos | mAP50 | Average count error per photo |
+| --- | --- | --- | --- |
+| Date palm (bunches) | 658 (includes rotated copies of the same pictures) | 0.89 | about 22% |
+| Pomegranate | 699 | 0.89 | about 21% |
+
+On a handful of unrelated photos, pomegranate flowers were sometimes counted as fruit and small distant fruit was mostly missed.
