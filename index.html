@@ -97,7 +97,8 @@
 
 <!-- 2. COUNTING -->
 <section id="s2" class="screen">
-  <div class="top"><b id="cropTitle"></b><span id="mstat" style="font-size:12px;color:var(--mute)"></span></div>
+  <div class="top"><button id="cancel" class="btn" type="button" style="padding:6px 12px" title="Discard and go back">✕</button><b id="cropTitle" style="flex:1;margin:0 10px"></b><span id="mstat" style="font-size:12px;color:var(--mute);text-align:right;max-width:45%"></span></div>
+  <div id="prog" style="height:4px;background:var(--card2);display:none"><i style="display:block;height:100%;width:0;background:var(--ok)"></i></div>
   <div id="stage">
     <canvas id="view" width="640" height="480"></canvas>
     <div class="stats">
@@ -213,7 +214,8 @@ $('crops').innerHTML = Object.entries(CROPS).map(([k,c]) =>
 
 /* ---------- state ---------- */
 let lastUrl=null, model=null, running=false, source=null, stream=null, facing='environment', imgEl=null, raf=0, lastRun=0;
-let frozen=null, autoCount=0, crop=null, tracks=[], nextId=1, total=0, peak=0, t0=0, timerId=0, pendingFileCrop=null;
+let frozen=null, autoCount=0, crop=null, total=0, peak=0, t0=0, timerId=0, pendingFileCrop=null;
+let gen=0, finishing=false, finishWhenDone=false, lastDet=0, videoUrl=null;
 const AI_CLASSES = new Set(['orange','apple','banana']);
 
 let yolo=null, IN=960;
@@ -227,11 +229,20 @@ function loadModel(k){ const m=M[k]; if(!m.p) m.p=(async()=>{ const parts=[]; fo
     return ort.InferenceSession.create(buf,{executionProviders:['wasm']}); })().catch(e=>{ m.p=null; throw e; });
   return m.p; }
 async function useModel(k){ const m=M[k]; try{ const sess=await loadModel(k); yolo=sess; IN=m.IN; lb.width=lb.height=IN; return true; }catch(e){ console.error(e); yolo=null; return false; } }
-function recount(){ if(source==='image' && !running && frozen){ frozen=null; autoCount=0; running=true; raf=requestAnimationFrame(loop); } }
-$('fsize').addEventListener('change',async()=>{ if($('mode').value==='yolo'){ const v=+$('fsize').value;
-    $('conf').value = v>=3 ? 40 : v>=2 ? 40 : (crop&&crop.conf||25); labels();
-    $('status').textContent = v>=3 ? 'Loading Tree AI…' : ''; await useModel(v>=3 ? 'tree' : ((crop&&crop.model)||'orchard')); $('status').textContent=''; }
-  recount(); });
+function recount(){ if(source!=='image' || !$('s2').classList.contains('on') || finishing) return; gen++; frozen=null; autoCount=0; running=true; $('mstat').textContent='Counting…'; cancelAnimationFrame(raf); raf=requestAnimationFrame(loop); }
+let modelLoading=false;
+$('fsize').addEventListener('change',async()=>{
+  if($('mode').value!=='yolo') return recount();
+  const v=+$('fsize').value, want = v>=3 ? 'tree' : ((crop&&crop.model)||'orchard');
+  $('conf').value = v>=2 ? 40 : (crop&&crop.conf||25); labels();
+  // no result may be taken from the old settings while the other model loads
+  modelLoading=true; gen++; if(source==='image'){ frozen=null; autoCount=0; running=true; }
+  $('mstat').textContent = 'Loading '+M[want].label+'…';
+  let ok = await useModel(want); modelLoading=false;
+  if(!ok){ $('fsize').value='1'; $('conf').value=crop&&crop.conf||25; labels(); await useModel((crop&&crop.model)||'orchard'); }
+  if(source==='image') recount(); else $('mstat').textContent='Counting…';
+  if(!ok) $('tip').textContent='⚠ Could not load that model (it needs internet the first time). Using Normal.';
+});
 $('conf').addEventListener('change',recount);
 useModel('orchard').then(ok=>{ $('status').textContent = ok ? 'Orchard AI ready.' : 'Orchard AI failed to load – colour mode still works.'; });
 cocoSsd.load({base:'lite_mobilenet_v2'}).then(m => { model=m; if(!yolo) $('status').textContent='Generic AI ready, loading Orchard AI…'; })
@@ -267,26 +278,34 @@ $('file').onchange = e => {
 async function startCounting(k, src, url){
   crop = CROPS[k];
   const mk = crop.model||'orchard';
-  if (crop.mode==='yolo'){ $('status').textContent='Loading '+M[mk].label+'…'; const ok=await useModel(mk); $('status').textContent = ok ? M[mk].label+' ready.' : M[mk].label+' failed to load – using colour mode.'; }
+  // show the counting screen at once, so a slow first model load cannot be mistaken for a dead button
+  const my=++gen; running=false; finishing=false; finishWhenDone=false; modelLoading=false; source=src; frozen=null;
+  cancelAnimationFrame(raf); clearInterval(timerId); closeStream(); progress(null);
+  vctx.clearRect(0,0,view.width,view.height); $('nTotal').textContent=0; $('nView').textContent=0; $('timer').textContent='0:00';
+  $('cropTitle').textContent = crop.emoji+' '+crop.name + ($('block').value ? ' · '+$('block').value : '');
+  $('flip').style.display = src==='camera'?'':'none'; $('finish').disabled=true; $('tip').textContent='';
+  $('mstat').textContent = crop.mode==='yolo' ? 'Loading '+M[mk].label+'… (first time can take a minute)' : 'Starting…'; show('s2');
+  if (crop.mode==='yolo'){ const ok=await useModel(mk); if(my!==gen) return; $('status').textContent = ok ? M[mk].label+' ready.' : M[mk].label+' failed to load – using colour mode.'; }
+  $('finish').disabled=false;
   setPreset(crop.p);
   $('mode').value = (crop.mode==='yolo' && yolo) ? 'yolo' : (crop.mode==='ai' && model) ? 'ai' : (crop.mode==='yolo' && model) ? 'ai' : 'color';
   $('conf').value = $('mode').value==='yolo' ? (crop.conf||25) : 50; $('fsize').value='1'; labels();
-  $('cropTitle').textContent = crop.emoji+' '+crop.name + ($('block').value ? ' · '+$('block').value : '');
-  $('tip').textContent = crop.learn ? 'Tap a fruit on the video to teach its colour' : (src==='camera'?'Move slowly along the row':'');
-  resetCount(); $('mstat').textContent = 'Starting…'; show('s2');
+  $('tip').textContent = (crop.learn && $('mode').value==='color') ? 'Tap a fruit on the video to teach its colour' : (src==='camera'?'Move slowly along the row. A fruit is counted once its box turns green.':'');
+  resetCount(); $('mstat').textContent = 'Starting…';
   try{
     source = src;
     if (src==='camera'){
       if (!navigator.mediaDevices?.getUserMedia) throw new Error('Camera needs HTTPS (or localhost).');
-      await openCamera();
+      await openCamera(); if(my!==gen){ closeStream(); return; }
     } else if (src==='video'){
-      vid.srcObject=null; vid.src=url; vid.loop=true; vid.muted=true; await vid.play();
+      closeStream(); videoUrl=url; vid.loop=false; vid.muted=true; vid.src=url; await vid.play(); vid.pause();
     }
+    if(my!==gen) return;
     running = true; t0 = Date.now(); $('mstat').textContent='Counting…';
     timerId = setInterval(() => { const s=Math.floor((Date.now()-t0)/1000); $('timer').textContent=Math.floor(s/60)+':'+String(s%60).padStart(2,'0'); }, 500);
-    cancelAnimationFrame(raf); raf = requestAnimationFrame(loop);
+    cancelAnimationFrame(raf); if (src==='video') analyseVideo(my); else raf = requestAnimationFrame(loop);
   }catch(err){
-    show('s1'); $('status').textContent='⚠ '+(err.message||err);
+    running=false; clearInterval(timerId); closeStream(); show('s1'); $('status').textContent='⚠ '+(err.name==='NotFoundError'?'No camera found on this device. Use Upload instead.':err.name==='NotReadableError'?'The camera is being used by another app. Close it and try again.':err.name==='NotAllowedError'?'Camera permission was denied. Allow camera access in your phone settings, or use Upload instead.':err.name==='NotSupportedError'?'This video format cannot be played here. Try an MP4.':(err.message||err));
   }
 }
 async function openCamera(){
@@ -296,8 +315,14 @@ async function openCamera(){
 }
 function closeStream(){ if(stream){stream.getTracks().forEach(t=>t.stop());stream=null;} vid.pause(); vid.srcObject=null; vid.removeAttribute('src'); }
 $('flip').onclick = async () => { facing = facing==='environment'?'user':'environment'; if(running&&source==='camera'){ try{await openCamera();}catch(e){} } };
-$('reset').onclick = () => { resetCount(); t0=Date.now(); };
-function resetCount(){ frozen=null; autoCount=0; tracks=[]; nextId=1; total=0; peak=0; $('nTotal').textContent=0; $('nView').textContent=0; }
+$('reset').onclick = () => { if(finishing) return; t0=Date.now(); finishWhenDone=false; $('finish').disabled=false;
+  if (source==='image') return recount();
+  gen++; resetCount(); if (source==='video') analyseVideo(gen); };
+function stopSession(){ gen++; running=false; cancelAnimationFrame(raf); clearInterval(timerId); closeStream(); progress(null); }
+$('cancel').onclick = () => { if(finishing) return; stopSession(); $('status').textContent=''; show('s1'); };
+document.addEventListener('visibilitychange', async () => { if(!document.hidden && running && source==='camera'){ const t=stream&&stream.getVideoTracks()[0]; try{ if(!t||t.readyState!=='live') await openCamera(); else await vid.play(); }catch(e){} } });
+function progress(f){ $('prog').style.display = f==null?'none':'block'; if(f!=null) $('prog').firstElementChild.style.width=Math.round(f*100)+'%'; }
+function resetCount(){ frozen=null; autoCount=0; tracker.reset(); lastDet=0; total=0; peak=0; $('nTotal').textContent=0; $('nView').textContent=0; }
 
 /* ---------- saved records (IndexedDB: photo + count stay on this phone) ---------- */
 const DB={db:null,
@@ -307,10 +332,14 @@ const DB={db:null,
   all(){return new Promise(res=>{if(!this.db)return res([]);const q=this.st('readonly').getAll();q.onsuccess=()=>res(q.result.sort((a,b)=>b.at-a.at));q.onerror=()=>res([]);});},
   del(id){return new Promise(res=>{if(!this.db)return res();const q=this.st('readwrite').delete(id);q.onsuccess=q.onerror=()=>res();});}};
 const dbReady = DB.open();
+const esc = v => String(v).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const toBlob = (cv,t,q) => new Promise(r => cv.toBlob(r,t,q));
 let lastFile = null, current = null;
 
-$('finish').onclick = async () => {
+async function finish(){
+  if (finishing || !$('s2').classList.contains('on')) return;
+  if (source==='image' && ((running && !frozen) || modelLoading)){ finishWhenDone=true; $('finish').disabled=true; $('mstat').textContent='Still counting, the result will open when done…'; return; }
+  finishing=true; finishWhenDone=false; $('finish').disabled=true; gen++; progress(null);
   running=false; cancelAnimationFrame(raf); clearInterval(timerId);
   if (frozen) total = frozen.length;
   const secs = Math.max(1, Math.round((Date.now()-t0)/1000));
@@ -318,13 +347,14 @@ $('finish').onclick = async () => {
   const orig = (source==='image' && lastFile) ? lastFile : null; // the untouched photo you uploaded
   closeStream(); imgEl = (source==='image') ? imgEl : null;
   const rec = {k:Object.keys(CROPS).find(x=>CROPS[x]===crop), crop:crop.name, emoji:crop.emoji, block:$('block').value.trim(), total, peak, secs,
-    method:({yolo:M[crop.model||'orchard'].label,ai:'Generic AI',color:'Colour'})[$('mode').value], settings:{h1:+$('h1').value,h2:+$('h2').value,sat:+$('sat').value,val:+$('val').value,area:+$('area').value},
+    method:({yolo:+$('fsize').value>=3?M.tree.label:M[crop.model||'orchard'].label,ai:'Generic AI',color:'Colour'})[$('mode').value], settings:{h1:+$('h1').value,h2:+$('h2').value,sat:+$('sat').value,val:+$('val').value,area:+$('area').value},
     src:source, at:Date.now(), expected:null, snap, orig, auto: frozen?autoCount:null, added: frozen?frozen.filter(d=>d.manual).length:0, removed: frozen?Math.max(0,autoCount-(frozen.filter(d=>!d.manual).length)):0};
   const fix = await getFix(); if (fix) Object.assign(rec, fix);
   await dbReady; await DB.put(rec);
   const all = await DB.all(); for (const old of all.slice(40,300)) { if (old.orig) { old.orig=null; await DB.put(old); } } for (const old of all.slice(300)) await DB.del(old.id);   // keep counts for 300, full photos for the latest 40
-  showResult(rec, false);
-};
+  await showResult(rec, false); finishing=false; $('finish').disabled=false;
+}
+$('finish').onclick = finish;
 $('again').onclick = () => startCounting(current.k, current.fromHist ? 'camera' : source, lastUrl);
 $('newcrop').onclick = () => { $('status').textContent=model?'AI ready.':''; show('s1'); };
 
@@ -371,7 +401,7 @@ $('shareImg').onclick = async () => {
 async function renderHist(skipId){
   const all = (await DB.all()).filter(h => h.id!==skipId);
   window._hist = all;
-  $('hist').innerHTML = all.slice(0,20).map((h,i) => `<div class="h" data-i="${i}"><img src="${URL.createObjectURL(h.snap)}" alt=""><span>${h.emoji} ${h.crop}${h.block?' · '+h.block:''}<br><small style="color:var(--mute)">${new Date(h.at).toLocaleDateString()}${h.expected!=null?' · real '+h.expected:''}</small></span><b>${h.total}</b></div>`).join('') || '<div class="h"><span>Nothing else saved yet</span></div>';
+  $('hist').innerHTML = all.slice(0,20).map((h,i) => `<div class="h" data-i="${i}"><img src="${URL.createObjectURL(h.snap)}" alt=""><span>${h.emoji} ${h.crop}${h.block?' · '+esc(h.block):''}<br><small style="color:var(--mute)">${new Date(h.at).toLocaleDateString()}${h.expected!=null?' · real '+h.expected:''}</small></span><b>${h.total}</b></div>`).join('') || '<div class="h"><span>Nothing else saved yet</span></div>';
 }
 $('hist').addEventListener('click', e => { const d=e.target.closest('.h'); if(!d||d.dataset.i==null) return; showResult(window._hist[+d.dataset.i], true); });
 
@@ -415,35 +445,65 @@ async function loop(t){
   if (!running) return;
   raf = requestAnimationFrame(loop);
   if (busy || t-lastRun < 90) return; lastRun = t; busy = true;
-  try { await loopBody(); } finally { busy = false; }
+  try { await loopBody(); }
+  catch(e){ console.error(e); $('mstat').textContent='⚠ Counting failed on this frame. Try "Colour counter" in Settings.'; }
+  finally { busy = false; }
 }
-async function loopBody(){
-  const el = source==='image' ? imgEl : vid;
-  const sw = source==='image'?el.naturalWidth:el.videoWidth, sh = source==='image'?el.naturalHeight:el.videoHeight;
-  if (!sw||!sh) return;
+function drawFrame(el,sw,sh){
   const tree = source==='image' && +$('fsize').value>=3, k = Math.min(1, (tree?3264:960)/Math.max(sw,sh)), W=Math.round(sw*k), H=Math.round(sh*k);
   if (frame.width!==W||frame.height!==H){ frame.width=view.width=W; frame.height=view.height=H; }
   fctx.drawImage(el,0,0,W,H); vctx.drawImage(frame,0,0);
-  let dets=[];
-  if ($('mode').value==='yolo' && yolo){
-    dets = await yoloDetect(frame, +$('fsize').value, $('conf').value/100);
-    if (!running) return;
-  } else if ($('mode').value==='ai' && model){
+}
+async function detect(){
+  if ($('mode').value==='yolo' && yolo) return yoloDetect(frame, +$('fsize').value, $('conf').value/100);
+  if ($('mode').value==='ai' && model){
     const res = await model.detect(frame, 60, $('conf').value/100);
-    if (!running) return;
     const want = crop.aiClass ? new Set([crop.aiClass]) : AI_CLASSES;
-    dets = res.filter(r=>want.has(r.class)).map(r=>({x:r.bbox[0],y:r.bbox[1],w:r.bbox[2],h:r.bbox[3]}));
-  } else dets = colourDetect(W,H);
-  if (source==='image'){
-    if (!frozen){
-      frozen = dets.map(d=>({x:d.x,y:d.y,w:d.w,h:d.h,manual:false}));
-      autoCount = frozen.length; peak = frozen.length; running = false;   // stop: photo is now editable
-      $('mstat').textContent='Tap a wrong box to remove · tap empty spot to add';
-      $('tip').textContent='Tap a box = remove it · tap empty spot = add a missed fruit';
-    }
-    renderFrozen(); return;
+    return res.filter(r=>want.has(r.class)).map(r=>({x:r.bbox[0],y:r.bbox[1],w:r.bbox[2],h:r.bbox[3]}));
   }
-  track(dets); draw(dets);
+  return colourDetect(frame.width,frame.height);
+}
+async function loopBody(){
+  if (modelLoading) return;
+  const el = source==='image' ? imgEl : vid, my = gen;
+  const sw = source==='image'?el.naturalWidth:el.videoWidth, sh = source==='image'?el.naturalHeight:el.videoHeight;
+  if (!sw||!sh) return;
+  if (source==='image' && frozen){ renderFrozen(); return; }
+  drawFrame(el,sw,sh);
+  const at = performance.now();
+  const dets = await detect();
+  if (my!==gen || !running) return;        // the session or a setting changed while we were counting
+  if (source==='image'){
+    frozen = dets.map(d=>({x:d.x,y:d.y,w:d.w,h:d.h,manual:false}));
+    autoCount = frozen.length; peak = frozen.length; running = false;   // stop: photo is now editable
+    $('mstat').textContent='Tap a wrong box to remove · tap empty spot to add';
+    $('tip').textContent='Tap a box = remove it · tap empty spot = add a missed fruit';
+    renderFrozen(); if (finishWhenDone) finish(); return;
+  }
+  const dt = lastDet ? Math.min(2,(at-lastDet)/1000) : 0.2; lastDet = at;
+  track(dets, dt); draw(dets);
+}
+/* Uploaded video: step through it frame by frame, so the count does not depend on how fast the phone is. */
+function seek(t){ return new Promise(res=>{ const done=()=>{ clearTimeout(to); vid.removeEventListener('seeked',done); res(); }; const to=setTimeout(done,4000); vid.addEventListener('seeked',done); vid.currentTime=t; }); }
+async function analyseVideo(my){
+  tracker.reset(); total=0; peak=0;
+  try{
+    if (!isFinite(vid.duration)){ await seek(1e7); await seek(0); }   // screen/browser recordings report no length until seeked to the end
+    const dur = vid.duration; if (my!==gen) return;
+    if (!isFinite(dur) || dur<=0){           // some recordings have no length: play once, at the speed the phone can manage
+      vid.currentTime=0; await vid.play(); vid.onended=()=>{ if(my===gen) finish(); }; raf=requestAnimationFrame(loop); return;
+    }
+    const STEP = Math.max(0.2, dur/900);
+    for (let t=0.01; t<dur && my===gen; t+=STEP){
+      await seek(t); if (my!==gen) return;
+      drawFrame(vid, vid.videoWidth, vid.videoHeight);
+      const dets = await detect(); if (my!==gen) return;
+      track(dets, STEP); draw(dets);
+      progress(t/dur); $('mstat').textContent='Analysing video '+Math.round(t/dur*100)+'%';
+      await new Promise(r=>setTimeout(r,0));
+    }
+    if (my===gen) finish();
+  }catch(e){ console.error(e); $('mstat').textContent='⚠ Could not analyse this video.'; }
 }
 
 /* ---------- colour detector ---------- */
@@ -473,18 +533,58 @@ function colourDetect(W,H){
   return out;
 }
 
-/* ---------- tracker: each fruit counted once ---------- */
-function track(dets){
-  const used=new Set();
-  for(const t of tracks){
-    let best=-1,bd=1e9;
-    dets.forEach((d,i)=>{ if(used.has(i))return; const dist=Math.hypot(d.x+d.w/2-t.cx,d.y+d.h/2-t.cy);
-      if(dist<Math.max(d.w,d.h,t.w,t.h)*0.9&&dist<bd){bd=dist;best=i;} });
-    if(best>=0){ const d=dets[best]; used.add(best); t.cx=d.x+d.w/2;t.cy=d.y+d.h/2;t.w=d.w;t.h=d.h;t.hits++;t.miss=0;d.track=t;
-      if(!t.counted&&t.hits>=4){t.counted=true;total++;} } else t.miss++;
+/* ---------- tracker: each fruit counted once ----------
+   Motion-compensated tracker. 1) estimate camera shift from all track/detection pairs, 2) move every
+// remembered fruit by it (also off-screen ones), 3) one-to-one nearest matching, 4) confirm and count once. */
+function makeTracker(o={}){
+  const P=Object.assign({gate:1,need:[3,2,2],keep:25,off:0.75,iou:0.2,vote:0.35},o);
+  let tr=[],total=0,vx=0,vy=0;
+  const size=d=>Math.max(d.w,d.h);
+  function shift(dets,dt){
+    const live=tr.filter(t=>t.miss<3&&t.on); const px=vx*dt, py=vy*dt;
+    if(!live.length||!dets.length) return [px,py,0];
+    const med=dets.map(size).sort((a,b)=>a-b)[dets.length>>1], tol=Math.max(8,med*P.vote);
+    const C=[];
+    for(const t of live) for(const d of dets){ const s=size(d)/size(t); if(s<0.6||s>1.6) continue; C.push([d.x+d.w/2-t.cx,d.y+d.h/2-t.cy,t,d]); }
+    let best=null,bs=-1,bn=0;
+    const stride=Math.max(1,Math.floor(C.length/150));
+    for(let h=0;h<C.length;h+=stride){ const dx=C[h][0],dy=C[h][1];
+      const used=new Set(); let n=0,sx=0,sy=0,err=0;
+      for(const c of C){ if(used.has(c[2])||used.has(c[3])) continue; const e=Math.hypot(c[0]-dx,c[1]-dy);
+        if(e<tol){used.add(c[2]);used.add(c[3]);n++;sx+=c[0];sy+=c[1];err+=e/tol;} }
+      const score=n-0.3*err-0.002*Math.hypot(dx-px,dy-py);   // prefer the motion we were already seeing
+      if(score>bs){bs=score;bn=n;best=n?[sx/n,sy/n]:[dx,dy];}
+    }
+    if(!best||bn<2&&Math.hypot(best[0]-px,best[1]-py)>med*2) return [px,py,0];
+    return [best[0],best[1],bn];
   }
-  dets.forEach((d,i)=>{ if(used.has(i))return; const t={id:nextId++,cx:d.x+d.w/2,cy:d.y+d.h/2,w:d.w,h:d.h,hits:1,miss:0,counted:false}; tracks.push(t); d.track=t; });
-  tracks=tracks.filter(t=>t.miss<12);
+  return { total:()=>total, tracks:()=>tr,
+    reset(){tr=[];total=0;vx=0;vy=0;},
+    step(dets,dt,W=960,H=720){
+      dt=dt||0.2;
+      const [dx,dy,n]=shift(dets,dt);
+      if(n>=2){vx=dx/dt;vy=dy/dt;}
+      for(const t of tr){t.cx+=dx;t.cy+=dy; t.on=t.cx>0&&t.cy>0&&t.cx<W&&t.cy<H;}
+      const pairs=[];
+      tr.forEach(t=>dets.forEach((d,i)=>{ const dist=Math.hypot(d.x+d.w/2-t.cx,d.y+d.h/2-t.cy)/Math.max(size(d),size(t)); if(dist<P.gate) pairs.push([dist,t,i]); }));
+      pairs.sort((a,b)=>a[0]-b[0]);
+      const ut=new Set(),ud=new Set();
+      const need = dt>0.5?P.need[2] : dt>0.22?P.need[1] : P.need[0];
+      for(const [,t,i] of pairs){ if(ut.has(t)||ud.has(i)) continue; ut.add(t);ud.add(i); const d=dets[i];
+        t.cx=d.x+d.w/2;t.cy=d.y+d.h/2;t.w=d.w;t.h=d.h;t.hits++;t.miss=0;t.on=true;d.track=t;
+        if(!t.counted&&t.hits>=need){t.counted=true;t.id=++total;} }
+      for(const t of tr) if(!ut.has(t)&&t.on) t.miss++;
+      dets.forEach((d,i)=>{ if(ud.has(i)) return;
+        const cx=d.x+d.w/2,cy=d.y+d.h/2;
+        if(tr.some(t=>Math.hypot(cx-t.cx,cy-t.cy)<P.iou*(size(d)+size(t)))) return;   // same fruit, already tracked
+        const t={cx,cy,w:d.w,h:d.h,hits:1,miss:0,counted:false,on:true}; tr.push(t); d.track=t; });
+      tr=tr.filter(t=>{ const off=t.cx<-W*P.off||t.cx>W*(1+P.off)||t.cy<-H*P.off||t.cy>H*(1+P.off);
+        return !off && t.miss < (t.counted?P.keep:4); });
+    } };
+}
+const tracker = makeTracker();
+function track(dets, dt){
+  tracker.step(dets, dt, frame.width, frame.height); total = tracker.total();
   peak=Math.max(peak,dets.length);
   $('nView').textContent=dets.length; $('nTotal').textContent=total;
 }
@@ -498,7 +598,7 @@ function renderFrozen(){
   $('nView').textContent = frozen.length; $('nTotal').textContent = frozen.length;
 }
 function editAt(px,py){
-  const hit = frozen.findIndex(d => px>=d.x&&px<=d.x+d.w&&py>=d.y&&py<=d.y+d.h);
+  let hit=-1; frozen.forEach((d,i)=>{ if(px>=d.x&&px<=d.x+d.w&&py>=d.y&&py<=d.y+d.h && (hit<0||d.w*d.h<frozen[hit].w*frozen[hit].h)) hit=i; });   // smallest box under the finger
   if (hit>=0) frozen.splice(hit,1);
   else {
     const ws = frozen.map(d=>d.w).sort((a,b)=>a-b), hs = frozen.map(d=>d.h).sort((a,b)=>a-b);
@@ -567,7 +667,7 @@ async function yRender(){
 }
 async function yOpen(){
   await dbReady; const names=[...new Set((await DB.all()).map(r=>r.block||'(no name)'))];
-  $('yBlock').innerHTML = names.length? names.map(n=>`<option>${n.replace(/</g,'&lt;')}</option>`).join('') : '<option>(no name)</option>';
+  $('yBlock').innerHTML = names.length? names.map(n=>`<option>${esc(n)}</option>`).join('') : '<option>(no name)</option>';
   const last=$('block').value.trim(); if(last && names.includes(last)) $('yBlock').value=last;
   $('yGps').checked = localStorage.getItem('gps')==='1';
   await yRender(); show('s4');
@@ -581,7 +681,7 @@ function downloadText(name, mime, text){
   if (window.ReactNativeWebView) { appPost({type:'share',name,mime,data:btoa(unescape(encodeURIComponent(text))),text:name}); return; }
   const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([text],{type:mime})); a.download=name; document.body.appendChild(a); a.click(); a.remove();
 }
-const csvq = v => '"'+String(v??'').replace(/"/g,'""')+'"';
+const csvq = v => '"'+String(v??'').replace(/^(?=[=+@\t\r]|-(?!\d))/,"'").replace(/"/g,'""')+'"';
 $('yCsv').onclick = async () => {
   const recs=await yRecs(); const cfg=yLoad($('yBlock').value), st=yStats(recs,cfg.N||0);
   const rows=[['time','block','crop','app_count','auto_count','added','removed','true_count','method','lat','lon','gps_accuracy_m']];

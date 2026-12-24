@@ -1,6 +1,6 @@
 // Pages/code cache changes every release; the big, rarely-changing files (AI models, CDN libraries,
 // icons) live in a separate cache that survives updates so field phones do not re-download ~60 MB.
-const PAGES='pages-v10', STATIC='static-v1';
+const PAGES='pages-v11', STATIC='static-v1';
 // Warm the cache on first install so the palm model also works offline (whole-tree model stays on demand).
 const PRE=['model/palm.onnx.part0','model/palm.onnx.part1','model/palm.onnx.part2','model/palm.onnx.part3','model/palm.onnx.part4','icon-192.png','icon-512.png'];
 self.addEventListener('install',e=>{self.skipWaiting();e.waitUntil(caches.open(STATIC).then(c=>Promise.all(PRE.map(u=>c.add(u).catch(()=>{})))))});
