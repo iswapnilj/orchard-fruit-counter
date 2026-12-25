@@ -56,7 +56,7 @@
   .big .n{font-size:84px;font-weight:800;color:var(--ok);line-height:1}
   .big .l{color:var(--mute);margin-top:4px}
   .kv{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
-  .kv div{background:var(--card);border-radius:14px;padding:12px}
+  .kv>div{background:var(--card);border-radius:14px;padding:12px}
   .kv span{display:block;font-size:11px;color:var(--mute);text-transform:uppercase;letter-spacing:.06em}
   .kv b{font-size:20px}
   #snap{width:100%;border-radius:14px;margin-top:12px;display:block}
@@ -85,10 +85,15 @@
   <div class="opts" style="margin-top:0;padding-bottom:6px">
     <div class="seg"><button type="button" id="mCam" class="on">📹 Live camera</button><button type="button" id="mFile">🖼 Upload photo / video</button></div>
     <input id="useFile" type="checkbox" style="display:none">
-    <div id="modeHint" style="font-size:13px">Tap a crop below to open the camera and start counting.</div>
+    <div id="modeHint" style="font-size:13px">Choose the fruit, then tap Start.</div>
   </div>
   <p class="sub" style="margin-bottom:10px"><span id="status">Loading AI model…</span></p>
-  <div class="crops" id="crops" style="overflow:visible"></div>
+  <div style="padding:0 16px;display:flex;flex-direction:column;gap:10px">
+    <label for="cropSel" style="font-size:12px;color:var(--mute)">Fruit / crop</label>
+    <select id="cropSel" style="font-size:18px;padding:14px;width:100%"></select>
+    <div id="cropNote" style="font-size:13px;color:var(--mute)"></div>
+    <button class="main" id="go" type="button" style="flex:none">▶ Start counting</button>
+  </div>
   <div class="opts" style="margin-top:0">
     <input id="block" type="text" placeholder="Block / tree / row name (optional)">
     <button class="btn" id="openYield" type="button" style="padding:12px">📊 Block yield estimate</button>
@@ -144,6 +149,15 @@
       <div><span>Most in one view</span><b id="rPeak"></b></div>
       <div><span>Method</span><b id="rMethod"></b></div>
     </div>
+    <div class="kv" id="wCard" style="grid-template-columns:1fr">
+      <div><span>Estimated weight of counted <i id="wUnits" style="font-style:normal">fruit</i></span><b id="wTotal">–</b>
+        <label style="display:flex;align-items:center;gap:8px;margin-top:8px;font-size:13px;color:var(--mute)">Average <i id="wUnit" style="font-style:normal">fruit</i> weight (kg)
+          <input id="wKg" type="number" inputmode="decimal" min="0" step="0.01" style="font:inherit;width:90px;background:var(--card2);color:var(--ink);border:0;border-radius:10px;padding:8px"></label>
+        <div style="font-size:12px;color:var(--mute);margin-top:6px">Count × average weight. Weigh a few from your block and enter the average. Hidden fruit is not included.</div></div>
+    </div>
+    <div class="kv" id="rCard" style="grid-template-columns:1fr;display:none">
+      <div><span id="rpTitle">Ripeness</span><div id="rpBars" style="margin-top:6px"></div><div id="rpNote" style="font-size:12px;color:var(--mute);margin-top:6px"></div></div>
+    </div>
     <img id="snap" alt="Counted photo">
     <div class="kv" style="grid-template-columns:1fr">
       <div><span>Real count (optional – helps check accuracy)</span>
@@ -174,7 +188,7 @@
     <select id="yBlock"></select>
     <div class="y-row" style="margin-top:10px">
       <label>Trees in block<input id="yN" type="number" inputmode="numeric" min="1" placeholder="e.g. 600"></label>
-      <label>Avg fruit weight (g)<input id="yW" type="number" inputmode="decimal" min="0" placeholder="e.g. 180"></label>
+      <label>Avg fruit / bunch weight (g)<input id="yW" type="number" inputmode="decimal" min="0" placeholder="e.g. 180"></label>
       <label>Area (ha)<input id="yA" type="number" inputmode="decimal" min="0" placeholder="optional"></label>
     </div>
   </div>
@@ -201,18 +215,73 @@ const frame = document.createElement('canvas'), fctx = frame.getContext('2d', {w
 const small = document.createElement('canvas'), sctx = small.getContext('2d', {willReadFrequently:true});
 
 /* ---------- crops ---------- */
+// unit = what one box is; kg = a typical weight for one unit (the user can change it to suit the variety)
 const CROPS = {
-  citrus:{name:'Citrus',emoji:'🍊',note:'orange, mandarin',mode:'yolo',aiClass:'orange',p:{h1:15,h2:45,sat:55,val:45,area:40}},
-  lemon: {name:'Lemon / Lime',emoji:'🍋',note:'yellow citrus',mode:'yolo',p:{h1:46,h2:68,sat:50,val:50,area:40}},
-  palm:  {name:'Palm oil',emoji:'🌴',note:'fruit bunches (AI-trained)',mode:'yolo',model:'palm',conf:25,p:{h1:350,h2:25,sat:50,val:25,area:60}},
-  apple: {name:'Apple',emoji:'🍎',note:'red apples',mode:'yolo',aiClass:'apple',p:{h1:345,h2:12,sat:50,val:30,area:40}},
-  banana:{name:'Banana',emoji:'🍌',note:'bunches',mode:'ai',aiClass:'banana',p:{h1:46,h2:68,sat:50,val:50,area:60}},
-  date:  {name:'Date palm',emoji:'🌴',note:'counts bunches, not single dates',mode:'yolo',model:'bunch',conf:40,p:{h1:15,h2:45,sat:40,val:30,area:200}},
-  pom:   {name:'Pomegranate',emoji:'🔴',note:'branch close-ups',mode:'yolo',model:'bunch',conf:30,p:{h1:345,h2:15,sat:45,val:30,area:40}},
-  other: {name:'Other crop',emoji:'🥭',note:'mango, other tree fruit',mode:'yolo',p:{h1:15,h2:45,sat:55,val:45,area:40},learn:true}
+  date:  {name:'Date palm',emoji:'🌴',note:'Counts bunches, not single dates.',mode:'yolo',model:'bunch',conf:40,unit:'bunch',kg:8,p:{h1:15,h2:45,sat:40,val:30,area:200}},
+  palm:  {name:'Palm oil',emoji:'🌴',note:'Counts fresh fruit bunches.',mode:'yolo',model:'palm',conf:25,unit:'bunch',kg:18,p:{h1:350,h2:25,sat:50,val:25,area:60}},
+  mango: {name:'Mango',emoji:'🥭',note:'Stand close enough to see each fruit.',mode:'yolo',unit:'fruit',kg:0.35,p:{h1:15,h2:65,sat:45,val:40,area:40}},
+  citrus:{name:'Citrus (orange, mandarin)',emoji:'🍊',note:'Green fruit among leaves is often missed.',mode:'yolo',aiClass:'orange',unit:'fruit',kg:0.18,p:{h1:15,h2:45,sat:55,val:45,area:40}},
+  lemon: {name:'Lemon / Lime',emoji:'🍋',note:'Yellow and green citrus.',mode:'yolo',unit:'fruit',kg:0.1,p:{h1:46,h2:68,sat:50,val:50,area:40}},
+  pom:   {name:'Pomegranate',emoji:'🔴',note:'Branch close-ups work best.',mode:'yolo',model:'bunch',conf:30,unit:'fruit',kg:0.3,p:{h1:345,h2:15,sat:45,val:30,area:40}},
+  apple: {name:'Apple',emoji:'🍎',note:'Red apples work best.',mode:'yolo',aiClass:'apple',unit:'fruit',kg:0.18,p:{h1:345,h2:12,sat:50,val:30,area:40}},
+  banana:{name:'Banana',emoji:'🍌',note:'Counts bunches.',mode:'ai',aiClass:'banana',unit:'bunch',kg:20,p:{h1:46,h2:68,sat:50,val:50,area:60}},
+  other: {name:'Other tree fruit',emoji:'🌳',note:'Experimental for other fruit.',mode:'yolo',unit:'fruit',kg:0.2,p:{h1:15,h2:45,sat:55,val:45,area:40},learn:true}
 };
-$('crops').innerHTML = Object.entries(CROPS).map(([k,c]) =>
-  `<button class="crop" data-k="${k}"><span class="e">${c.emoji}</span><b>${c.name}</b><small>${c.note}</small></button>`).join('');
+$('cropSel').innerHTML = Object.entries(CROPS).map(([k,c]) => `<option value="${k}">${c.emoji} ${c.name}</option>`).join('');
+const pickCrop = () => { const k=$('cropSel').value; $('cropNote').textContent=CROPS[k].note; localStorage.setItem('crop',k); };
+if (CROPS[localStorage.getItem('crop')]) $('cropSel').value = localStorage.getItem('crop');
+$('cropSel').onchange = pickCrop; pickCrop();
+const unitKg = k => { const v=+localStorage.getItem('kg.'+k); return v>0 ? v : (CROPS[k]||CROPS.other).kg; };
+
+/* ---------- ripeness ----------
+   citrus, lemon, mango: skin colour of each box. palm, date: a small trained classifier on each box (when its model is listed in R). */
+const R = {};   // crop key -> {file,parts,IN,labels:[...],order:[...],colors:{...},title,note}
+const COLOUR = {
+  citrus:{green:72,ripe:45,names:['Green','Turning','Orange / yellow'],title:'Skin colour',note:'Colour only, not sugar or juice content.'},
+  lemon: {green:75,ripe:62,names:['Green','Turning','Yellow'],title:'Skin colour',note:'Colour only. Limes are picked green.'},
+  mango: {green:70,ripe:50,names:['Green','Turning','Yellow / red'],title:'Skin colour',note:'Many mango varieties stay green when ripe, so check by hand.'}
+};
+function colourClass(k,d){
+  const c=COLOUR[k], x=Math.max(0,Math.round(d.x+d.w*0.2)), y=Math.max(0,Math.round(d.y+d.h*0.2)), w=Math.max(1,Math.round(d.w*0.6)), h=Math.max(1,Math.round(d.h*0.6));
+  const px=fctx.getImageData(x,y,w,h).data, hues=[];
+  for(let i=0;i<px.length;i+=4){ const [hh,sa,v]=rgb2hsv(px[i],px[i+1],px[i+2]); if(sa>0.3&&v>0.2) hues.push(hh>300?0:hh); }
+  if(hues.length<Math.max(4,w*h*0.15)) return null;        // too dark or washed out to judge
+  hues.sort((a,b)=>a-b); const med=hues[hues.length>>1];
+  return c.names[med>c.green?0:med>c.ripe?1:2];
+}
+const cropKey = () => Object.keys(CROPS).find(x=>CROPS[x]===crop);
+let ripeTally = {};
+const rc=document.createElement('canvas'), rcx=rc.getContext('2d',{willReadFrequently:true});
+async function ripeOf(k,d){
+  if(COLOUR[k]) return colourClass(k,d);
+  const m=R[k]; if(!m) return null;
+  const sess=await loadRipe(k), N=m.IN, side=Math.max(d.w,d.h)*1.05, cx=d.x+d.w/2, cy=d.y+d.h/2;
+  rc.width=rc.height=N; rcx.fillStyle='rgb(114,114,114)'; rcx.fillRect(0,0,N,N);
+  const sc=N/side; rcx.drawImage(frame,(N/2)-cx*sc,(N/2)-cy*sc,frame.width*sc,frame.height*sc);
+  const px=rcx.getImageData(0,0,N,N).data, n=N*N, f=new Float32Array(3*n);
+  for(let i=0,p=0;i<n;i++,p+=4){ f[i]=px[p]/255; f[n+i]=px[p+1]/255; f[2*n+i]=px[p+2]/255; }
+  const out=await sess.run({[sess.inputNames[0]]:new ort.Tensor('float32',f,[1,3,N,N])}), pr=out[sess.outputNames[0]].data;
+  let b=0; for(let i=1;i<m.labels.length;i++) if(pr[i]>pr[b]) b=i;
+  return m.labels[b];
+}
+function loadRipe(k){ const m=R[k]; if(!m.p) m.p=(async()=>{ const parts=[];
+    for(let i=0;i<m.parts;i++){ const r=await fetch('model/'+m.file+'.part'+i); if(!r.ok) throw new Error('ripeness file missing'); parts.push(new Uint8Array(await r.arrayBuffer())); }
+    const buf=new Uint8Array(parts.reduce((a,q)=>a+q.length,0)); let o=0; for(const q of parts){ buf.set(q,o); o+=q.length; }
+    return ort.InferenceSession.create(buf,{executionProviders:['wasm']}); })().catch(e=>{ m.p=null; throw e; });
+  return m.p; }
+async function ripeAdd(tally,k,boxes){
+  for(const d of boxes){ try{ const l=await ripeOf(k,d); if(l) tally[l]=(tally[l]||0)+1; }catch(e){ console.warn('ripeness unavailable',e); return; } }
+}
+function ripeInfo(k,counts){
+  if(COLOUR[k]){ const c=COLOUR[k]; return {title:c.title,note:c.note,order:c.names,colors:{[c.names[0]]:'#3f9b4f',[c.names[1]]:'#b9c23a',[c.names[2]]:'#ff9f1c'},counts}; }
+  const m=R[k]; return m?{title:m.title,note:m.note,order:m.order,colors:m.colors,counts}:null;
+}
+// live camera and video: judge each fruit once, at the moment it is first counted
+async function ripeNew(dets){
+  const k=cropKey(), fresh=dets.filter(d=>d.track&&d.track.counted&&!d.track.ripe);
+  for(const d of fresh) d.track.ripe=1;
+  if(fresh.length) await ripeAdd(ripeTally,k,fresh);
+}
 
 /* ---------- state ---------- */
 let lastUrl=null, model=null, running=false, source=null, stream=null, facing='environment', imgEl=null, raf=0, lastRun=0;
@@ -264,7 +333,7 @@ function labels(){
 ['conf','h1','h2','sat','val','area'].forEach(id => $(id).addEventListener('input', labels));
 function setPreset(p){ $('h1').value=p.h1;$('h2').value=p.h2;$('sat').value=p.sat;$('val').value=p.val;$('area').value=p.area; labels(); }
 
-function setMode(f){ $('modeHint').textContent=f?'Tap a crop, then choose a photo or video from your phone.':'Tap a crop below to open the camera and start counting.'; $('useFile').checked=f; $('mFile').classList.toggle('on',f); $('mCam').classList.toggle('on',!f); }
+function setMode(f){ $('modeHint').textContent=f?'Choose the fruit, tap Start, then pick a photo or video.':'Choose the fruit, then tap Start.'; $('useFile').checked=f; $('mFile').classList.toggle('on',f); $('mCam').classList.toggle('on',!f); }
 $('mCam').onclick=()=>setMode(false); $('mFile').onclick=()=>setMode(true);
 function show(id){ const was=document.querySelector('.screen.on')?.id; document.querySelectorAll('.screen').forEach(s => s.classList.toggle('on', s.id===id));
   if(was==='s1' && id!=='s1' && history.state!=='fc') history.pushState('fc','');     // so the phone's Back button returns to the crop list
@@ -274,9 +343,8 @@ window.fcBack = goHome;
 window.addEventListener('popstate', () => { if(document.querySelector('.screen.on').id!=='s1') goHome(); });
 
 /* ---------- flow ---------- */
-$('crops').addEventListener('click', e => {
-  const b = e.target.closest('.crop'); if (!b) return;
-  const k = b.dataset.k;
+$('go').addEventListener('click', () => {
+  const k = $('cropSel').value;
   if ($('useFile').checked){ pendingFileCrop = k; $('file').click(); return; }
   startCounting(k, 'camera');
 });
@@ -289,7 +357,7 @@ $('file').onchange = e => {
 };
 
 async function startCounting(k, src, url){
-  crop = CROPS[k];
+  crop = CROPS[k]; ripeTally={};
   // the whole-tree model was trained on other fruit, so it is not offered for these two
   const wt=$('fsize').querySelector('option[value="3"]'); wt.hidden=wt.disabled=crop.model==='bunch';
   const mk = crop.model||'orchard';
@@ -337,7 +405,7 @@ function stopSession(){ gen++; running=false; cancelAnimationFrame(raf); clearIn
 $('cancel').onclick = goHome;
 document.addEventListener('visibilitychange', async () => { if(!document.hidden && running && source==='camera'){ const t=stream&&stream.getVideoTracks()[0]; try{ if(!t||t.readyState!=='live') await openCamera(); else await vid.play(); }catch(e){} } });
 function progress(f){ $('prog').style.display = f==null?'none':'block'; if(f!=null) $('prog').firstElementChild.style.width=Math.round(f*100)+'%'; }
-function resetCount(){ frozen=null; autoCount=0; tracker.reset(); lastDet=0; total=0; peak=0; $('nTotal').textContent=0; $('nView').textContent=0; }
+function resetCount(){ ripeTally={}; frozen=null; autoCount=0; tracker.reset(); lastDet=0; total=0; peak=0; $('nTotal').textContent=0; $('nView').textContent=0; }
 
 /* ---------- saved records (IndexedDB: photo + count stay on this phone) ---------- */
 const DB={db:null,
@@ -358,10 +426,13 @@ async function finish(){
   running=false; cancelAnimationFrame(raf); clearInterval(timerId);
   if (frozen) total = frozen.length;
   const secs = Math.max(1, Math.round((Date.now()-t0)/1000));
+  const k = cropKey();
+  let counts = ripeTally;
+  if (source==='image' && frozen){ $('mstat').textContent='Checking ripeness…'; counts={}; await ripeAdd(counts,k,frozen); }
   const snap = await toBlob(view,'image/jpeg',.85);          // photo with boxes drawn on it
   const orig = (source==='image' && lastFile) ? lastFile : null; // the untouched photo you uploaded
   closeStream(); imgEl = (source==='image') ? imgEl : null;
-  const rec = {k:Object.keys(CROPS).find(x=>CROPS[x]===crop), crop:crop.name, emoji:crop.emoji, block:$('block').value.trim(), total, peak, secs,
+  const rec = {k, ripe:$('mode').value==='color'?null:ripeInfo(k,counts), crop:crop.name, emoji:crop.emoji, block:$('block').value.trim(), total, peak, secs,
     method:({yolo:+$('fsize').value>=3?M.tree.label:M[crop.model||'orchard'].label,ai:'Generic AI',color:'Colour'})[$('mode').value], settings:{h1:+$('h1').value,h2:+$('h2').value,sat:+$('sat').value,val:+$('val').value,area:+$('area').value},
     src:source, at:Date.now(), expected:null, snap, orig, auto: frozen?autoCount:null, added: frozen?frozen.filter(d=>d.manual).length:0, removed: frozen?Math.max(0,autoCount-(frozen.filter(d=>!d.manual).length)):0};
   const fix = await getFix(); if (fix) Object.assign(rec, fix);
@@ -380,6 +451,7 @@ async function showResult(r, fromHist){
   $('rSub').textContent = (r.block ? r.block+' · ' : '') + new Date(r.at).toLocaleString();
   $('rTotal').textContent = r.total; $('rLabel').textContent = 'fruit counted';
   $('rDur').textContent = fmtDur(r.secs);
+  showWeight(r); showRipe(r);
   $('rRate').textContent = r.src==='camera' && r.secs>=10 ? (r.total/r.secs*60).toFixed(1)+' /min' : '–';
   $('rPeak').textContent = r.peak; $('rMethod').textContent = r.method + (r.auto!=null && (r.added||r.removed) ? ` (auto ${r.auto}, +${r.added} −${r.removed} corrected)` : '');
   if (r.url) URL.revokeObjectURL(r.url);
@@ -389,6 +461,18 @@ async function showResult(r, fromHist){
   await renderHist(r.id);
   show('s3');
   appPost({type:'result',crop:r.crop,total:r.total,auto:r.auto??null,added:r.added||0,removed:r.removed||0,expected:r.expected??null,method:r.method,secs:r.secs,src:r.src,at:r.at,fsize:$('fsize')?+$('fsize').value:null,conf:$('conf')?+$('conf').value:null});
+}
+function showWeight(r){
+  const c=CROPS[r.k]||CROPS.other; $('wUnit').textContent=c.unit; $('wUnits').textContent=c.unit==='bunch'?'bunches':'fruit';
+  $('wKg').value=unitKg(r.k); weigh(r);
+}
+function weigh(r){ const kg=r.total*(+$('wKg').value||0); $('wTotal').textContent = kg>=1000 ? (kg/1000).toFixed(2)+' t' : kg>=10 ? Math.round(kg)+' kg' : kg.toFixed(1)+' kg'; }
+$('wKg').addEventListener('input', () => { if(!current) return; if(+$('wKg').value>0) localStorage.setItem('kg.'+current.k,$('wKg').value); else localStorage.removeItem('kg.'+current.k); weigh(current); });
+function showRipe(r){
+  const t=r.ripe, n=t?Object.values(t.counts).reduce((a,b)=>a+b,0):0;
+  $('rCard').style.display = n ? '' : 'none'; if(!n) return;
+  $('rpTitle').textContent=t.title; $('rpNote').textContent=t.note+' Based on '+n+' of the counted '+(CROPS[r.k]||CROPS.other).unit+(n===1?'':(CROPS[r.k]||CROPS.other).unit==='bunch'?'es':'')+'.';
+  $('rpBars').innerHTML=t.order.filter(k=>t.counts[k]).map(k=>`<div style="display:flex;align-items:center;gap:8px;margin-bottom:4px;font-size:13px"><span style="width:108px;text-transform:none;letter-spacing:0;font-size:13px;color:var(--ink)">${k}</span><i style="flex:1;height:10px;background:var(--card2);border-radius:5px;overflow:hidden"><i style="display:block;height:100%;width:${Math.round(t.counts[k]/n*100)}%;background:${t.colors[k]}"></i></i><b style="font-size:13px;width:64px;text-align:right">${t.counts[k]} · ${Math.round(t.counts[k]/n*100)}%</b></div>`).join('');
 }
 function appPost(o){ try{ if(window.ReactNativeWebView) window.ReactNativeWebView.postMessage(JSON.stringify(o)); }catch(e){} }
 function blobToB64(b){ return new Promise(res=>{ const f=new FileReader(); f.onload=()=>res(String(f.result).split(',')[1]); f.readAsDataURL(b); }); }
@@ -496,12 +580,12 @@ async function loopBody(){
     renderFrozen(); if (finishWhenDone) finish(); return;
   }
   const dt = lastDet ? Math.min(2,(at-lastDet)/1000) : 0.2; lastDet = at;
-  track(dets, dt); draw(dets);
+  track(dets, dt); await ripeNew(dets); if (my!==gen || !running) return; draw(dets);
 }
 /* Uploaded video: step through it frame by frame, so the count does not depend on how fast the phone is. */
 function seek(t){ return new Promise(res=>{ const done=()=>{ clearTimeout(to); vid.removeEventListener('seeked',done); res(); }; const to=setTimeout(done,4000); vid.addEventListener('seeked',done); vid.currentTime=t; }); }
 async function analyseVideo(my){
-  tracker.reset(); total=0; peak=0;
+  tracker.reset(); ripeTally={}; total=0; peak=0;
   try{
     if (!isFinite(vid.duration)){ await seek(1e7); await seek(0); }   // screen/browser recordings report no length until seeked to the end
     const dur = vid.duration; if (my!==gen) return;
@@ -513,7 +597,7 @@ async function analyseVideo(my){
       await seek(t); if (my!==gen) return;
       drawFrame(vid, vid.videoWidth, vid.videoHeight);
       const dets = await detect(); if (my!==gen) return;
-      track(dets, STEP); draw(dets);
+      track(dets, STEP); await ripeNew(dets); if (my!==gen) return; draw(dets);
       progress(t/dur); $('mstat').textContent='Analysing video '+Math.round(t/dur*100)+'%';
       await new Promise(r=>setTimeout(r,0));
     }
@@ -664,7 +748,8 @@ function yStats(recs, N){
   return {n, mean, sd, se, f, calibrated: pairs.length>=3, pairs: pairs.length};
 }
 async function yRender(){
-  const b=$('yBlock').value, cfg=yLoad(b); $('yN').value=cfg.N??''; $('yW').value=cfg.W??''; $('yA').value=cfg.A??'';
+  const b=$('yBlock').value, cfg=yLoad(b); $('yN').value=cfg.N??''; $('yW').value=cfg.W??'';
+  if(cfg.W==null){ const r0=(await yRecs())[0]; if(r0&&CROPS[r0.k]) $('yW').value=Math.round(unitKg(r0.k)*1000); } $('yA').value=cfg.A??'';
   const recs=await yRecs(); const N=+$('yN').value||0, W=+$('yW').value||0, A=+$('yA').value||0;
   if(!recs.length){ $('yOut').innerHTML='<div class="y-note">No saved counts for this block yet. Type a block name on the first screen, count a few trees, and come back.</div>'; return; }
   const st=yStats(recs,N), fmt=x=>Math.round(x).toLocaleString();
