@@ -116,8 +116,14 @@
   <div class="panel">
     <div class="row">
       <button id="finish" class="main stop">■ Finish &amp; show result</button>
+      <button id="measure" class="btn" type="button" title="Measure fruit size" style="display:none">📏</button>
       <button id="reset" class="btn">Reset</button>
       <button id="flip" class="btn" title="Switch camera">🔄</button>
+    </div>
+    <div id="mBar" style="display:none;margin-top:10px;gap:8px;align-items:center">
+      <span id="mText" style="flex:1;font-size:13px;color:var(--mute)"></span>
+      <input id="mLen" type="number" inputmode="decimal" min="0.5" step="0.1" placeholder="cm" style="display:none;width:80px;font:inherit;background:var(--card2);color:var(--ink);border:0;border-radius:10px;padding:10px">
+      <button id="mOk" class="btn" type="button" style="display:none">OK</button>
     </div>
     <details>
       <summary>Settings</summary>
@@ -157,6 +163,9 @@
     </div>
     <div class="kv" id="rCard" style="grid-template-columns:1fr;display:none">
       <div><span id="rpTitle">Ripeness</span><div id="rpBars" style="margin-top:6px"></div><div id="rpNote" style="font-size:12px;color:var(--mute);margin-top:6px"></div></div>
+    </div>
+    <div class="kv" id="sCard" style="grid-template-columns:1fr;display:none">
+      <div><span>Width of single <i id="sUnit" style="font-style:normal">fruit</i> (estimate)</span><b id="sMain"></b><div id="sNote" style="font-size:12px;color:var(--mute);margin-top:6px"></div></div>
     </div>
     <img id="snap" alt="Counted photo">
     <div class="kv" style="grid-template-columns:1fr">
@@ -283,6 +292,27 @@ async function ripeNew(dets){
   if(fresh.length) await ripeAdd(ripeTally,k,fresh);
 }
 
+/* ---------- fruit size from a reference of known length in the same photo ---------- */
+let mPts=null, pxPerCm=0;
+function measureReset(){ mPts=null; pxPerCm=0; $('mBar').style.display='none'; $('mLen').style.display='none'; $('mOk').style.display='none'; }
+function measureTap(x,y){
+  if(mPts.length>=2) return;
+  mPts.push([x,y]); renderFrozen();
+  if(mPts.length===1) $('mText').textContent='Now tap the other end of the reference.';
+  else { $('mText').textContent='How long is it between the two taps?'; $('mLen').style.display=''; $('mOk').style.display=''; $('mLen').focus(); }
+}
+function drawRef(){
+  if(!mPts||!mPts.length) return;
+  vctx.strokeStyle=vctx.fillStyle='#ffef3a'; vctx.lineWidth=Math.max(2,view.width/300);
+  for(const [x,y] of mPts){ vctx.beginPath(); vctx.arc(x,y,view.width/100,0,7); vctx.fill(); }
+  if(mPts.length===2){ vctx.beginPath(); vctx.moveTo(...mPts[0]); vctx.lineTo(...mPts[1]); vctx.stroke(); }
+}
+function sizeStats(){
+  if(!pxPerCm||!frozen) return null;
+  const w=frozen.filter(d=>!d.manual).map(d=>Math.min(d.w,d.h)/pxPerCm).sort((a,b)=>a-b);   // smaller side: less affected by overlap and tilt
+  return w.length ? {n:w.length, min:w[0], med:w[w.length>>1], max:w[w.length-1]} : null;
+}
+
 /* ---------- state ---------- */
 let lastUrl=null, model=null, running=false, source=null, stream=null, facing='environment', imgEl=null, raf=0, lastRun=0;
 let frozen=null, autoCount=0, crop=null, total=0, peak=0, t0=0, timerId=0, pendingFileCrop=null;
@@ -357,7 +387,7 @@ $('file').onchange = e => {
 };
 
 async function startCounting(k, src, url){
-  crop = CROPS[k]; ripeTally={};
+  crop = CROPS[k]; ripeTally={}; measureReset(); $('measure').style.display='none';
   // the whole-tree model was trained on other fruit, so it is not offered for these two
   const wt=$('fsize').querySelector('option[value="3"]'); wt.hidden=wt.disabled=crop.model==='bunch';
   const mk = crop.model||'orchard';
@@ -405,7 +435,7 @@ function stopSession(){ gen++; running=false; cancelAnimationFrame(raf); clearIn
 $('cancel').onclick = goHome;
 document.addEventListener('visibilitychange', async () => { if(!document.hidden && running && source==='camera'){ const t=stream&&stream.getVideoTracks()[0]; try{ if(!t||t.readyState!=='live') await openCamera(); else await vid.play(); }catch(e){} } });
 function progress(f){ $('prog').style.display = f==null?'none':'block'; if(f!=null) $('prog').firstElementChild.style.width=Math.round(f*100)+'%'; }
-function resetCount(){ ripeTally={}; frozen=null; autoCount=0; tracker.reset(); lastDet=0; total=0; peak=0; $('nTotal').textContent=0; $('nView').textContent=0; }
+function resetCount(){ measureReset(); $('measure').style.display='none'; ripeTally={}; frozen=null; autoCount=0; tracker.reset(); lastDet=0; total=0; peak=0; $('nTotal').textContent=0; $('nView').textContent=0; }
 
 /* ---------- saved records (IndexedDB: photo + count stay on this phone) ---------- */
 const DB={db:null,
@@ -432,7 +462,7 @@ async function finish(){
   const snap = await toBlob(view,'image/jpeg',.85);          // photo with boxes drawn on it
   const orig = (source==='image' && lastFile) ? lastFile : null; // the untouched photo you uploaded
   closeStream(); imgEl = (source==='image') ? imgEl : null;
-  const rec = {k, ripe:$('mode').value==='color'?null:ripeInfo(k,counts), crop:crop.name, emoji:crop.emoji, block:$('block').value.trim(), total, peak, secs,
+  const rec = {k, size: source==='image'?sizeStats():null, ripe:$('mode').value==='color'?null:ripeInfo(k,counts), crop:crop.name, emoji:crop.emoji, block:$('block').value.trim(), total, peak, secs,
     method:({yolo:+$('fsize').value>=3?M.tree.label:M[crop.model||'orchard'].label,ai:'Generic AI',color:'Colour'})[$('mode').value], settings:{h1:+$('h1').value,h2:+$('h2').value,sat:+$('sat').value,val:+$('val').value,area:+$('area').value},
     src:source, at:Date.now(), expected:null, snap, orig, auto: frozen?autoCount:null, added: frozen?frozen.filter(d=>d.manual).length:0, removed: frozen?Math.max(0,autoCount-(frozen.filter(d=>!d.manual).length)):0};
   const fix = await getFix(); if (fix) Object.assign(rec, fix);
@@ -441,6 +471,10 @@ async function finish(){
   await showResult(rec, false); finishing=false; $('finish').disabled=false;
 }
 $('finish').onclick = finish;
+$('measure').onclick = () => { if(!frozen) return; if(mPts){ measureReset(); renderFrozen(); return; } mPts=[]; $('mBar').style.display='flex'; $('mText').textContent='Tap one end of something of known length in the photo (card, ruler, hand).'; renderFrozen(); };
+$('mOk').onclick = () => { const cm=+$('mLen').value; if(!(cm>0)||!mPts||mPts.length<2) return;
+  pxPerCm=Math.hypot(mPts[1][0]-mPts[0][0],mPts[1][1]-mPts[0][1])/cm; const z=sizeStats();
+  $('mLen').style.display='none'; $('mOk').style.display='none'; $('mText').textContent = z ? `Typical width ${z.med.toFixed(1)} cm. Finish to save it.` : 'No counted boxes to measure.'; };
 $('again').onclick = () => startCounting(current.k, current.fromHist ? 'camera' : source, lastUrl);
 $('newcrop').onclick = () => { $('status').textContent=model?'AI ready.':''; show('s1'); };
 
@@ -451,7 +485,7 @@ async function showResult(r, fromHist){
   $('rSub').textContent = (r.block ? r.block+' · ' : '') + new Date(r.at).toLocaleString();
   $('rTotal').textContent = r.total; $('rLabel').textContent = 'fruit counted';
   $('rDur').textContent = fmtDur(r.secs);
-  showWeight(r); showRipe(r);
+  showWeight(r); showRipe(r); showSize(r);
   $('rRate').textContent = r.src==='camera' && r.secs>=10 ? (r.total/r.secs*60).toFixed(1)+' /min' : '–';
   $('rPeak').textContent = r.peak; $('rMethod').textContent = r.method + (r.auto!=null && (r.added||r.removed) ? ` (auto ${r.auto}, +${r.added} −${r.removed} corrected)` : '');
   if (r.url) URL.revokeObjectURL(r.url);
@@ -473,6 +507,12 @@ function showRipe(r){
   $('rCard').style.display = n ? '' : 'none'; if(!n) return;
   $('rpTitle').textContent=t.title; $('rpNote').textContent=t.note+' Based on '+n+' of the counted '+(CROPS[r.k]||CROPS.other).unit+(n===1?'':(CROPS[r.k]||CROPS.other).unit==='bunch'?'es':'')+'.';
   $('rpBars').innerHTML=t.order.filter(k=>t.counts[k]).map(k=>`<div style="display:flex;align-items:center;gap:8px;margin-bottom:4px;font-size:13px"><span style="width:108px;text-transform:none;letter-spacing:0;font-size:13px;color:var(--ink)">${k}</span><i style="flex:1;height:10px;background:var(--card2);border-radius:5px;overflow:hidden"><i style="display:block;height:100%;width:${Math.round(t.counts[k]/n*100)}%;background:${t.colors[k]}"></i></i><b style="font-size:13px;width:64px;text-align:right">${t.counts[k]} · ${Math.round(t.counts[k]/n*100)}%</b></div>`).join('');
+}
+function showSize(r){
+  const z=r.size; $('sCard').style.display=z?'':'none'; if(!z) return;
+  $('sUnit').textContent=(CROPS[r.k]||CROPS.other).unit;
+  $('sMain').textContent=z.med.toFixed(1)+' cm typical';
+  $('sNote').textContent=`Smallest ${z.min.toFixed(1)} cm, largest ${z.max.toFixed(1)} cm, from ${z.n} boxes. Only right for fruit about as far from the camera as the object you measured.`;
 }
 function appPost(o){ try{ if(window.ReactNativeWebView) window.ReactNativeWebView.postMessage(JSON.stringify(o)); }catch(e){} }
 function blobToB64(b){ return new Promise(res=>{ const f=new FileReader(); f.onload=()=>res(String(f.result).split(',')[1]); f.readAsDataURL(b); }); }
@@ -577,7 +617,7 @@ async function loopBody(){
     autoCount = frozen.length; peak = frozen.length; running = false;   // stop: photo is now editable
     $('mstat').textContent='Tap a wrong box to remove · tap empty spot to add';
     $('tip').textContent='Tap a box = remove it · tap empty spot = add a missed fruit';
-    renderFrozen(); if (finishWhenDone) finish(); return;
+    $('measure').style.display=''; renderFrozen(); if (finishWhenDone) finish(); return;
   }
   const dt = lastDet ? Math.min(2,(at-lastDet)/1000) : 0.2; lastDet = at;
   track(dets, dt); await ripeNew(dets); if (my!==gen || !running) return; draw(dets);
@@ -688,7 +728,7 @@ function track(dets, dt){
   $('nView').textContent=dets.length; $('nTotal').textContent=total;
 }
 function renderFrozen(){
-  vctx.drawImage(frame,0,0); total = frozen.length; peak = Math.max(peak,total);
+  vctx.drawImage(frame,0,0); drawRef(); total = frozen.length; peak = Math.max(peak,total);
   vctx.lineWidth=Math.max(2,view.width/320); vctx.font=`bold ${Math.max(12,view.width/45)}px system-ui`;
   frozen.forEach((d,i)=>{
     vctx.strokeStyle = d.manual ? '#4aa8ff' : '#3ddc84'; vctx.strokeRect(d.x,d.y,d.w,d.h);
@@ -716,8 +756,8 @@ function draw(dets){
 /* ---------- tap to teach colour ---------- */
 view.addEventListener('click', e => {
   if (source==='image' && frozen){
-    const r=view.getBoundingClientRect();
-    editAt((e.clientX-r.left)/r.width*view.width, (e.clientY-r.top)/r.height*view.height); return; }
+    const r=view.getBoundingClientRect(), px=(e.clientX-r.left)/r.width*view.width, py=(e.clientY-r.top)/r.height*view.height;
+    if (mPts && mPts.length<2) measureTap(px,py); else editAt(px,py); return; }
   if ($('mode').value!=='color'||!running) return;
   const r=view.getBoundingClientRect();
   const x=Math.floor((e.clientX-r.left)/r.width*view.width), y=Math.floor((e.clientY-r.top)/r.height*view.height);
