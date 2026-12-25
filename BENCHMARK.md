@@ -143,3 +143,14 @@ Test photos are held-out rows from the same sources, so these figures are optimi
 | Pomegranate | 699 | 0.89 | about 21% |
 
 On a handful of unrelated photos, pomegranate flowers were sometimes counted as fruit and small distant fruit was mostly missed.
+
+## Mango detector and ripeness indicators (2026-12-26)
+
+Held-out rows from the same public datasets, so optimistic.
+
+| Check | Result |
+| --- | --- |
+| Mango detector, average count error | about 5-8% (previous general model about 9%) |
+| Palm bunch ripeness (3 grades), answers it is confident about | about 86-88% right; many "Not sure" on a second data source (about 2 in 3) |
+| Date bunch colour stage, field photos | about 90% right when it answers for open bunches; netted bunches about 60%; brown stage untested |
+| Citrus and mango skin colour | colour reading only, not measured against graded fruit |

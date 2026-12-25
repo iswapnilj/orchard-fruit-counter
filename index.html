@@ -228,7 +228,7 @@ const small = document.createElement('canvas'), sctx = small.getContext('2d', {w
 const CROPS = {
   date:  {name:'Date palm',emoji:'🌴',note:'Counts bunches, not single dates.',mode:'yolo',model:'bunch',conf:40,unit:'bunch',kg:8,p:{h1:15,h2:45,sat:40,val:30,area:200}},
   palm:  {name:'Palm oil',emoji:'🌴',note:'Counts fresh fruit bunches.',mode:'yolo',model:'palm',conf:25,unit:'bunch',kg:18,p:{h1:350,h2:25,sat:50,val:25,area:60}},
-  mango: {name:'Mango',emoji:'🥭',note:'Stand close enough to see each fruit.',mode:'yolo',unit:'fruit',kg:0.35,p:{h1:15,h2:65,sat:45,val:40,area:40}},
+  mango: {name:'Mango',emoji:'🥭',note:'Stand close enough to see each fruit.',mode:'yolo',model:'mango',conf:40,unit:'fruit',kg:0.35,p:{h1:15,h2:65,sat:45,val:40,area:40}},
   citrus:{name:'Citrus (orange, mandarin)',emoji:'🍊',note:'Green fruit among leaves is often missed.',mode:'yolo',aiClass:'orange',unit:'fruit',kg:0.18,p:{h1:15,h2:45,sat:55,val:45,area:40}},
   lemon: {name:'Lemon / Lime',emoji:'🍋',note:'Yellow and green citrus.',mode:'yolo',unit:'fruit',kg:0.1,p:{h1:46,h2:68,sat:50,val:50,area:40}},
   pom:   {name:'Pomegranate',emoji:'🔴',note:'Branch close-ups work best.',mode:'yolo',model:'bunch',conf:30,unit:'fruit',kg:0.3,p:{h1:345,h2:15,sat:45,val:30,area:40}},
@@ -348,7 +348,7 @@ if('serviceWorker' in navigator){
   window.addEventListener('load',()=>{ setTimeout(keep,3000); setTimeout(keep,25000); });
 }
 ort.env.wasm.wasmPaths='https://cdn.jsdelivr.net/npm/onnxruntime-web@1.22.0/dist/';
-const M={orchard:{file:'fruit.onnx',parts:5,IN:960,label:'Orchard AI',p:null}, palm:{file:'palm.onnx',parts:5,IN:800,label:'Palm AI',p:null}, bunch:{file:'bunch.onnx',parts:5,IN:640,label:'Date & Pomegranate AI',p:null}, tree:{file:'tree2.onnx',parts:15,IN:960,label:'Tree AI',p:null}};
+const M={orchard:{file:'fruit.onnx',parts:5,IN:960,label:'Orchard AI',p:null}, palm:{file:'palm.onnx',parts:5,IN:800,label:'Palm AI',p:null}, bunch:{file:'bunch.onnx',parts:5,IN:640,label:'Date & Pomegranate AI',p:null}, mango:{file:'mango.onnx',parts:5,IN:640,label:'Mango AI',p:null}, tree:{file:'tree2.onnx',parts:15,IN:960,label:'Tree AI',p:null}};
 function loadModel(k){ const m=M[k]; if(!m.p) m.p=(async()=>{ const parts=[];
     // the count is fixed (not "until 404"): offline, asking for one file too many throws instead of returning 404
     for(let i=0;i<m.parts;i++){ const r=await fetch('model/'+m.file+'.part'+i); if(!r.ok) throw new Error('model file '+i+' missing'); parts.push(new Uint8Array(await r.arrayBuffer())); }
