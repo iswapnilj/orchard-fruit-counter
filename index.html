@@ -262,10 +262,25 @@ function colourClass(k,d){
   hues.sort((a,b)=>a-b); const med=hues[hues.length>>1];
   return c.names[med>c.green?0:med>c.ripe?1:2];
 }
+// date bunches: vote pixel by pixel (thresholds checked on open field photos; netted bunches are the weak case)
+function dateStage(d){
+  const x=Math.max(0,Math.round(d.x+d.w*0.2)), y=Math.max(0,Math.round(d.y+d.h*0.2)), w=Math.max(1,Math.round(d.w*0.6)), h=Math.max(1,Math.round(d.h*0.6));
+  const px=fctx.getImageData(x,y,w,h).data; let green=0, yellow=0, brown=0;
+  for(let i=0;i<px.length;i+=4){ const [hh,sa,v]=rgb2hsv(px[i],px[i+1],px[i+2]);
+    if(hh>55&&hh<160&&sa>0.22&&v>0.2) green++;
+    if((hh<=55||hh>340)&&sa>0.55&&v>0.38) yellow++;
+    if((hh<40||hh>340)&&sa>0.25&&v>0.08&&v<=0.38) brown++; }
+  const n=[green,yellow,brown], tot=green+yellow+brown, i=n.indexOf(Math.max(...n));
+  return tot>0.12*w*h && n[i]>0.5*tot ? DATE.order[i] : 'Not sure';
+}
+const DATE={order:['Green (Kimri)','Yellow / red (Khalal)','Brown (Rutab / Tamar)','Not sure'],
+  colors:{'Green (Kimri)':'#3f9b4f','Yellow / red (Khalal)':'#ffb51c','Brown (Rutab / Tamar)':'#8a5a3a','Not sure':'#6d7d70'},title:'Colour stage (beta)',
+  note:'Judged from colour only. Bunches in nets or deep shade are often wrong or "Not sure"; the brown stage is not yet tested.'};
 const cropKey = () => Object.keys(CROPS).find(x=>CROPS[x]===crop);
 let ripeTally = {};
 const rc=document.createElement('canvas'), rcx=rc.getContext('2d',{willReadFrequently:true});
 async function ripeOf(k,d){
+  if(k==='date') return dateStage(d);
   if(COLOUR[k]) return colourClass(k,d);
   const m=R[k]; if(!m) return null;
   const sess=await loadRipe(k), N=m.IN, side=Math.max(d.w,d.h)*1.05, cx=d.x+d.w/2, cy=d.y+d.h/2;
@@ -286,6 +301,7 @@ async function ripeAdd(tally,k,boxes){
   for(const d of boxes){ try{ const l=await ripeOf(k,d); if(l) tally[l]=(tally[l]||0)+1; }catch(e){ console.warn('ripeness unavailable',e); return; } }
 }
 function ripeInfo(k,counts){
+  if(k==='date') return {...DATE,counts};
   if(COLOUR[k]){ const c=COLOUR[k]; return {title:c.title,note:c.note,order:c.names,colors:{[c.names[0]]:'#3f9b4f',[c.names[1]]:'#b9c23a',[c.names[2]]:'#ff9f1c'},counts}; }
   const m=R[k]; return m?{title:m.title,note:m.note,order:m.order,colors:m.colors,counts}:null;
 }

@@ -1,6 +1,6 @@
 // Pages/code cache changes every release; the big, rarely-changing files (AI models, CDN libraries,
 // icons) live in a separate cache that survives updates so field phones do not re-download ~60 MB.
-const PAGES='pages-v18', STATIC='static-v1';
+const PAGES='pages-v19', STATIC='static-v1';
 // Warm the cache on first install so the palm, date and pomegranate models also works offline (whole-tree model stays on demand).
 const PRE=['model/palm.onnx.part0','model/palm.onnx.part1','model/palm.onnx.part2','model/palm.onnx.part3','model/palm.onnx.part4','model/bunch.onnx.part0','model/bunch.onnx.part1','model/bunch.onnx.part2','model/bunch.onnx.part3','model/bunch.onnx.part4','model/ripe_palm.onnx.part0','model/ripe_palm.onnx.part1','model/ripe_palm.onnx.part2','icon-192.png','icon-512.png'];
 // The page itself goes in at install time, otherwise the app cannot open offline after its very first launch.
