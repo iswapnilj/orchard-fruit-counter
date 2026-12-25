@@ -244,7 +244,11 @@ const unitKg = k => { const v=+localStorage.getItem('kg.'+k); return v>0 ? v : (
 
 /* ---------- ripeness ----------
    citrus, lemon, mango: skin colour of each box. palm, date: a small trained classifier on each box (when its model is listed in R). */
-const R = {};   // crop key -> {file,parts,IN,labels:[...],order:[...],colors:{...},title,note}
+const R = {   // crop key -> trained grader; below 'gate' confidence it answers "Not sure"
+  palm:{file:'ripe_palm.onnx',parts:3,IN:224,gate:0.85,labels:['Unripe','Ripe','Overripe / rotten'],order:['Unripe','Ripe','Overripe / rotten','Not sure'],
+    colors:{'Unripe':'#7b5ea7','Ripe':'#ff9f1c','Overripe / rotten':'#8a5a3a','Not sure':'#6d7d70'},title:'Bunch ripeness (beta)',
+    note:'A first guide, right about 85% of the time when it gives an answer on test photos. Check by hand before harvesting.'}
+};
 const COLOUR = {
   citrus:{green:72,ripe:45,names:['Green','Turning','Orange / yellow'],title:'Skin colour',note:'Colour only, not sugar or juice content.'},
   lemon: {green:75,ripe:62,names:['Green','Turning','Yellow'],title:'Skin colour',note:'Colour only. Limes are picked green.'},
@@ -271,7 +275,7 @@ async function ripeOf(k,d){
   for(let i=0,p=0;i<n;i++,p+=4){ f[i]=px[p]/255; f[n+i]=px[p+1]/255; f[2*n+i]=px[p+2]/255; }
   const out=await sess.run({[sess.inputNames[0]]:new ort.Tensor('float32',f,[1,3,N,N])}), pr=out[sess.outputNames[0]].data;
   let b=0; for(let i=1;i<m.labels.length;i++) if(pr[i]>pr[b]) b=i;
-  return m.labels[b];
+  return pr[b]>=m.gate ? m.labels[b] : 'Not sure';
 }
 function loadRipe(k){ const m=R[k]; if(!m.p) m.p=(async()=>{ const parts=[];
     for(let i=0;i<m.parts;i++){ const r=await fetch('model/'+m.file+'.part'+i); if(!r.ok) throw new Error('ripeness file missing'); parts.push(new Uint8Array(await r.arrayBuffer())); }
