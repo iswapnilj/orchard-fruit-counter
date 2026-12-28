@@ -269,7 +269,7 @@ const unitKg = k => { const v=+localStorage.getItem('kg.'+k); return v>0 ? v : (
 const R = {   // crop key -> trained grader; below 'gate' confidence it answers "Not sure"
   palm:{file:'ripe_palm.onnx',parts:3,IN:224,gate:0.85,labels:['Unripe','Ripe','Overripe / rotten'],order:['Unripe','Ripe','Overripe / rotten','Not sure'],
     colors:{'Unripe':'#7b5ea7','Ripe':'#ff9f1c','Overripe / rotten':'#8a5a3a','Not sure':'#6d7d70'},title:'Bunch ripeness (beta)',
-    note:'A first guide, right about 85% of the time when it gives an answer on test photos. Check by hand before harvesting.'}
+    note:'A rough first guide only. On photos from a new source it was wrong about half the time. Always check by hand before harvesting.'}
 };
 const COLOUR = {
   citrus:{green:72,ripe:45,names:['Green','Turning','Orange / yellow'],title:'Skin colour',note:'Colour only, not sugar or juice content.'},

@@ -151,6 +151,6 @@ Held-out rows from the same public datasets, so optimistic.
 | Check | Result |
 | --- | --- |
 | Mango detector, average count error | about 5-8% (previous general model about 9%) |
-| Palm bunch ripeness (3 grades), answers it is confident about | about 86-88% right; many "Not sure" on a second data source (about 2 in 3) |
+| Palm bunch ripeness (3 grades), confident answers | 86-88% right on the first two sources, only about 55% on a third, unseen source |
 | Date bunch colour stage, field photos | about 90% right when it answers for open bunches; netted bunches about 60%; brown stage untested |
 | Citrus and mango skin colour | colour reading only, not measured against graded fruit |
