@@ -181,3 +181,5 @@ The earlier palm model (mixed palm + orchard) boxed single fruitlets on close-up
 | Plantation frames, 663 bunches | 33% → 23% | 91% → 94% |
 
 Neighbouring video frames are similar, and wide shots with many bunches are still untested.
+
+The ripeness crops were recut with the new detector. The live grader, at 90% confidence, is now right 76-97% of the time when it answers, across six sets. A retrain on the corrected crops did no better on the two never-trained sets, so it was not shipped.
