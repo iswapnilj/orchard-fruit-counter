@@ -170,3 +170,14 @@ YOLO11s classifier with stronger colour augmentation, trained with the FFB set's
 | Source 3 held-out | 58 → 60% | 74 → 71% |
 | FFB valid+test (never trained on) | 82 → 83% | 87 → 95% |
 | Unlicensed set, test only (never trained on) | 72 → 77% | 91 → 94% |
+
+### Palm-only bunch detector (2026-12-29)
+
+The earlier palm model (mixed palm + orchard) boxed single fruitlets on close-up bunch photos. New YOLO11n, trained on plantation frames (CC BY 4.0, sciencedb 12647) and close-up photos (wahyunhs, CC BY 4.0). Held-back photos, confidence 0.25:
+
+| Set | Count error, before → now | Within ±1, before → now |
+| --- | --- | --- |
+| Close-up bunches, 167 (mostly one per photo) | 4518% → 2% | 1% → 100% |
+| Plantation frames, 663 bunches | 33% → 23% | 91% → 94% |
+
+Neighbouring video frames are similar, and wide shots with many bunches are still untested.
