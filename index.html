@@ -72,6 +72,12 @@
   .y-row{display:flex;gap:8px}.y-row>label{flex:1;font-size:12px;color:var(--mute);display:flex;flex-direction:column;gap:4px}
   .y-row input,#yBlock{font:inherit;background:var(--card2);color:var(--ink);border:0;border-radius:10px;padding:10px;width:100%}
   .y-note{font-size:12px;color:var(--mute);margin-top:6px;line-height:1.4}
+  .i-tiles{display:flex;gap:8px;text-align:center}.i-tiles>div{flex:1;background:var(--card2);border-radius:10px;padding:10px 4px}.i-tiles b{display:block;font-size:20px;color:var(--ok)}.i-tiles span{font-size:11px;color:var(--mute)}
+  .i-h{font-size:11px;color:var(--mute);text-transform:uppercase;letter-spacing:.06em;margin-bottom:6px}
+  .i-a{display:flex;gap:8px;margin-bottom:6px;font-size:14px}.i-a i{font-style:normal;width:18px}
+  .i-r{display:flex;justify-content:space-between;gap:8px;font-size:14px;margin:2px 0}
+  .i-b{border-top:1px solid var(--card2);padding:8px 0}.i-b:first-of-type{border-top:0}
+  .y-row select{font:inherit;background:var(--card2);color:var(--ink);border:0;border-radius:10px;padding:10px;width:100%}
   .seg{display:flex;background:var(--card);border-radius:14px;padding:4px;gap:4px}
   .seg button{flex:1;border:0;border-radius:11px;padding:11px 6px;font:inherit;color:var(--mute);background:transparent}
   .seg button.on{background:var(--ok);color:#06210f;font-weight:700}
@@ -97,6 +103,7 @@
   <div class="opts" style="margin-top:0">
     <input id="block" type="text" placeholder="Block / tree / row name (optional)">
     <button class="btn" id="openYield" type="button" style="padding:12px">📊 Block yield estimate</button>
+    <button class="btn" id="openInsights" type="button" style="padding:12px">📈 Farm insights</button>
   </div>
 </section>
 
@@ -179,6 +186,7 @@
     </div>
     <div id="saved" style="font-size:12px;color:var(--ok);margin-top:8px">✓ Saved on this phone</div>
     <button class="btn" id="toYield" type="button" style="width:100%;margin-top:8px">📊 Block yield estimate</button>
+    <button class="btn" id="delRec" type="button" style="width:100%;margin-top:8px;color:var(--bad)">🗑 Delete this count</button>
     <div class="hist">Saved counts (tap to open)</div>
     <div id="hist"></div>
   </div>
@@ -208,6 +216,20 @@
     <div class="y-note">Tip: for 3 or more samples, type the real hand count on the result screen. The app then measures its own bias (missed or hidden fruit) and corrects the estimate.</div>
   </div>
   <div class="acts"><button class="main" id="yBack" style="padding:12px">← Back</button></div>
+</section>
+
+<!-- 5. FARM INSIGHTS -->
+<section id="s5" class="screen" style="overflow-y:auto">
+  <h1>📈 Farm insights</h1>
+  <p class="sub">From the counts saved on this phone. One saved count is treated as one tree.</p>
+  <div class="y-card"><div class="y-row">
+    <label>Crop<select id="iCrop"></select></label>
+    <label>Period<select id="iDays"><option value="0">All time</option><option value="7">Last 7 days</option><option value="30">Last 30 days</option></select></label>
+  </div>
+  <div class="y-row" id="iPriceRow" style="margin-top:8px"><label>Your price per kg (optional)<input id="iPrice" type="number" inputmode="decimal" min="0" step="0.01" placeholder="any currency"></label></div></div>
+  <div id="iOut"></div>
+  <div class="y-card"><div class="row"><button class="btn" id="iReport" style="flex:1">📄 Report</button><button class="btn" id="iCsv" style="flex:1">⬇ CSV</button></div></div>
+  <div class="acts"><button class="main" id="iBack" style="padding:12px">← Back</button></div>
 </section>
 
 <video id="vid" playsinline muted style="display:none"></video>
@@ -491,6 +513,7 @@ async function finish(){
   await showResult(rec, false); finishing=false; $('finish').disabled=false;
 }
 $('finish').onclick = finish;
+$('delRec').onclick = async () => { if(!current || !confirm('Delete this saved count and its photo? This cannot be undone.')) return; await DB.del(current.id); current=null; $('status').textContent='Count deleted.'; show('s1'); };
 $('measure').onclick = () => { if(!frozen) return; if(mPts){ measureReset(); renderFrozen(); return; } mPts=[]; $('mBar').style.display='flex'; $('mText').textContent='Tap one end of something of known length in the photo (card, ruler, hand).'; renderFrozen(); };
 $('mOk').onclick = () => { const cm=+$('mLen').value; if(!(cm>0)||!mPts||mPts.length<2) return;
   pxPerCm=Math.hypot(mPts[1][0]-mPts[0][0],mPts[1][1]-mPts[0][1])/cm; const z=sizeStats();
@@ -832,6 +855,7 @@ async function yOpen(){
   $('yGps').checked = localStorage.getItem('gps')==='1';
   await yRender(); show('s4');
 }
+window.FC = {DB, dbReady, CROPS, unitKg, show, esc, downloadText:(n,m,t)=>downloadText(n,m,t)};
 $('openYield').onclick = yOpen; $('toYield').onclick = () => { if(current&&current.block) $('block').value=current.block; yOpen(); };
 $('yBack').onclick = () => show('s1');
 $('yBlock').onchange = yRender;
@@ -860,5 +884,6 @@ $('yGeo').onclick = async () => {
 function getFix(){ return new Promise(res=>{ if(localStorage.getItem('gps')!=='1'||!navigator.geolocation) return res(null); navigator.geolocation.getCurrentPosition(p=>res({lat:+p.coords.latitude.toFixed(6),lon:+p.coords.longitude.toFixed(6),acc:Math.round(p.coords.accuracy)}),()=>res(null),{enableHighAccuracy:true,timeout:4000,maximumAge:30000}); }); }
 })();
 </script>
+<script src="insights.js"></script>
 </body>
 </html>
