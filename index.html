@@ -267,9 +267,9 @@ const unitKg = k => { const v=+localStorage.getItem('kg.'+k); return v>0 ? v : (
 /* ---------- ripeness ----------
    citrus, lemon, mango: skin colour of each box. palm, date: a small trained classifier on each box (when its model is listed in R). */
 const R = {   // crop key -> trained grader; below 'gate' confidence it answers "Not sure"
-  palm:{file:'ripe_palm2.onnx',parts:3,IN:224,gate:0.85,labels:['Unripe','Ripe','Overripe / rotten'],order:['Unripe','Ripe','Overripe / rotten','Not sure'],
+  palm:{file:'ripe_palm3.onnx',parts:9,IN:224,gate:0.9,labels:['Unripe','Ripe','Overripe / rotten'],order:['Unripe','Ripe','Overripe / rotten','Not sure'],
     colors:{'Unripe':'#7b5ea7','Ripe':'#ff9f1c','Overripe / rotten':'#8a5a3a','Not sure':'#6d7d70'},title:'Bunch ripeness (beta)',
-    note:'A rough guide. When it gave an answer on test photos it was right 74% to 92% of the time, and it can do worse on unfamiliar orchards. Check by hand before harvesting.'}
+    note:'A rough guide. When it gave an answer on test photos it was right 71% to 97% of the time, and it can do worse on unfamiliar orchards. Check by hand before harvesting.'}
 };
 const COLOUR = {
   citrus:{green:72,ripe:45,names:['Green','Turning','Orange / yellow'],title:'Skin colour',note:'Colour only, not sugar or juice content.'},

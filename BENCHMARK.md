@@ -158,3 +158,15 @@ Held-out rows from the same public datasets, so optimistic.
 ### Palm ripeness retrain (2026-12-28)
 
 Added a CC BY 4.0 Kaggle set (hadeemadadum, oil palm ripeness). Confident answers right: first source 87%, second 92%, third 74% (was 55% before that source was used for training, so 74% is not an unseen-source figure).
+
+### Palm ripeness v3 (2026-12-28)
+
+YOLO11s classifier with stronger colour augmentation, trained with the FFB set's training photos (wahyunhs, CC BY 4.0). Answers below 90% confidence are shown as "Not sure".
+
+| Test set | Right overall, before → now | Right when it answers, before → now |
+| --- | --- | --- |
+| Source 1 held-out | 77 → 76% | 87 → 83% |
+| Source 2 held-out | 65 → 72% | 92 → 97% |
+| Source 3 held-out | 58 → 60% | 74 → 71% |
+| FFB valid+test (never trained on) | 82 → 83% | 87 → 95% |
+| Unlicensed set, test only (never trained on) | 72 → 77% | 91 → 94% |
