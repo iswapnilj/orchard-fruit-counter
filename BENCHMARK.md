@@ -154,3 +154,7 @@ Held-out rows from the same public datasets, so optimistic.
 | Palm bunch ripeness (3 grades), confident answers | 86-88% right on the first two sources, only about 55% on a third, unseen source |
 | Date bunch colour stage, field photos | about 90% right when it answers for open bunches; netted bunches about 60%; brown stage untested |
 | Citrus and mango skin colour | colour reading only, not measured against graded fruit |
+
+### Palm ripeness retrain (2026-12-28)
+
+Added a CC BY 4.0 Kaggle set (hadeemadadum, oil palm ripeness). Confident answers right: first source 87%, second 92%, third 74% (was 55% before that source was used for training, so 74% is not an unseen-source figure).
