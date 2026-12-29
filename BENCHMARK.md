@@ -183,3 +183,15 @@ The earlier palm model (mixed palm + orchard) boxed single fruitlets on close-up
 Neighbouring video frames are similar, and wide shots with many bunches are still untested.
 
 The ripeness crops were recut with the new detector. The live grader, at 90% confidence, is now right 76-97% of the time when it answers, across six sets. A retrain on the corrected crops did no better on the two never-trained sets, so it was not shipped.
+
+### Palm detector v3 (2026-12-29)
+
+Added 3,407 training frames from Zenodo record 20329133 (CC BY 4.0). Confidence 0.25.
+
+| Set | Count error, before → now | Within ±1, before → now |
+| --- | --- | --- |
+| Plantation frames, 663 bunches (different source from the new data) | 23% → 20% | 94% → 96% |
+| Zenodo test split, 1,349 bunches (same source as the new data, so optimistic) | 24% → 22% | - |
+| Close-up bunches, 167 | 2% → 1% | 100% → 100% |
+
+A grader retrained on the same source did far better on that source, but at the same answer rate was no better on six other test sets. It was not shipped.
