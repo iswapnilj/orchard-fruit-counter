@@ -195,3 +195,17 @@ Added 3,407 training frames from Zenodo record 20329133 (CC BY 4.0). Confidence 
 | Close-up bunches, 167 | 2% → 1% | 100% → 100% |
 
 A grader retrained on the same source did far better on that source, but at the same answer rate was no better on six other test sets. It was not shipped.
+
+## Dropped fruit and end-to-end video (2026-12-30)
+
+A simulated pan over 40 CitDet test photos, with the real detector on every frame, showed that the app counts fruit
+lying on the ground. CitDet labels both (6,263 on the ground, 3,819 on the tree across the test photos). Against on-tree
+fruit only, video counts were about 2x too high (median). Against all labelled fruit the total was close (0.94), but single
+videos were off by 73% on average, mostly from the detector (on whole photos it found 0.29 to 0.87 of the fruit).
+A camera-motion voting tracker did no better end to end and was not shipped.
+
+New: a YOLO11n classifier (crop 6x the box) marks boxes that look dropped. Citrus and lemon only, gate 0.95.
+Trained on CitDet train, tested on CitDet test at the app's image size: 93% of dropped fruit caught, 0.5% of tree fruit
+wrongly marked. Same orchard and photographer as training, so optimistic. On other on-tree photos at full size it
+wrongly marked 4% (apple), 2% (litchi), 0% (mango, kumquat). The user chooses whether to leave them out of the count.
+Licence: the CitDet Kaggle mirror lists none (upstream repository is Apache-2.0); verify before commercial use.

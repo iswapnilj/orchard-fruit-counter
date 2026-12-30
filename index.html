@@ -171,6 +171,9 @@
     <div class="kv" id="rCard" style="grid-template-columns:1fr;display:none">
       <div><span id="rpTitle">Ripeness</span><div id="rpBars" style="margin-top:6px"></div><div id="rpNote" style="font-size:12px;color:var(--mute);margin-top:6px"></div></div>
     </div>
+    <div class="kv" id="dCard" style="grid-template-columns:1fr;display:none">
+      <div><span>Dropped fruit (beta)</span><b id="dMain"></b><div id="dNote" style="font-size:12px;color:var(--mute);margin:6px 0"></div><button class="btn" id="dToggle"></button></div>
+    </div>
     <div class="kv" id="sCard" style="grid-template-columns:1fr;display:none">
       <div><span>Width of single <i id="sUnit" style="font-style:normal">fruit</i> (estimate)</span><b id="sMain"></b><div id="sNote" style="font-size:12px;color:var(--mute);margin-top:6px"></div></div>
     </div>
@@ -299,7 +302,25 @@ const DATE={order:['Green (Kimri)','Yellow / red (Khalal)','Brown (Rutab / Tamar
   colors:{'Green (Kimri)':'#3f9b4f','Yellow / red (Khalal)':'#ffb51c','Brown (Rutab / Tamar)':'#8a5a3a','Not sure':'#6d7d70'},title:'Colour stage (beta)',
   note:'Judged from colour only. Bunches in nets or deep shade are often wrong or "Not sure"; the brown stage is not yet tested.'};
 const cropKey = () => Object.keys(CROPS).find(x=>CROPS[x]===crop);
-let ripeTally = {};
+let ripeTally = {}, dropN = 0;
+/* Fruit lying on the ground is not harvest on the tree. A small classifier looks at each box with its surroundings. Citrus and lemon only. */
+const DROP = {file:'drop.onnx',parts:3,IN:160,gate:0.95,side:6,crops:['citrus','lemon']};
+const dc=document.createElement('canvas'), dcx=dc.getContext('2d',{willReadFrequently:true});
+async function isDropped(d){
+  const sess=await loadRipe('drop'), N=DROP.IN, side=Math.max(d.w,d.h)*DROP.side, cx=d.x+d.w/2, cy=d.y+d.h/2, sc=N/side;
+  dc.width=dc.height=N; dcx.fillStyle='#000'; dcx.fillRect(0,0,N,N);
+  dcx.drawImage(frame,(N/2)-cx*sc,(N/2)-cy*sc,frame.width*sc,frame.height*sc);
+  const px=dcx.getImageData(0,0,N,N).data, n=N*N, f=new Float32Array(3*n);
+  for(let i=0,p=0;i<n;i++,p+=4){ f[i]=px[p]/255; f[n+i]=px[p+1]/255; f[2*n+i]=px[p+2]/255; }
+  const out=await sess.run({[sess.inputNames[0]]:new ort.Tensor('float32',f,[1,3,N,N])});
+  return out[sess.outputNames[0]].data[0]>=DROP.gate;     // class 0 = dropped
+}
+// returns the boxes that look like they are on the ground (empty for other crops, or if the model cannot load)
+async function findDropped(k,boxes){
+  const out=[]; if(!DROP.crops.includes(k) || $('mode').value!=='yolo') return out;
+  try{ for(const d of boxes) if(await isDropped(d)) out.push(d); }catch(e){ console.warn('dropped-fruit check unavailable',e); }
+  return out;
+}
 const rc=document.createElement('canvas'), rcx=rc.getContext('2d',{willReadFrequently:true});
 async function ripeOf(k,d){
   if(k==='date') return dateStage(d);
@@ -314,7 +335,7 @@ async function ripeOf(k,d){
   let b=0; for(let i=1;i<m.labels.length;i++) if(pr[i]>pr[b]) b=i;
   return pr[b]>=m.gate ? m.labels[b] : 'Not sure';
 }
-function loadRipe(k){ const m=R[k]; if(!m.p) m.p=(async()=>{ const parts=[];
+function loadRipe(k){ const m=k==='drop'?DROP:R[k]; if(!m.p) m.p=(async()=>{ const parts=[];
     for(let i=0;i<m.parts;i++){ const r=await fetch('model/'+m.file+'.part'+i); if(!r.ok) throw new Error('ripeness file missing'); parts.push(new Uint8Array(await r.arrayBuffer())); }
     const buf=new Uint8Array(parts.reduce((a,q)=>a+q.length,0)); let o=0; for(const q of parts){ buf.set(q,o); o+=q.length; }
     return ort.InferenceSession.create(buf,{executionProviders:['wasm']}); })().catch(e=>{ m.p=null; throw e; });
@@ -331,7 +352,9 @@ function ripeInfo(k,counts){
 async function ripeNew(dets){
   const k=cropKey(), fresh=dets.filter(d=>d.track&&d.track.counted&&!d.track.ripe);
   for(const d of fresh) d.track.ripe=1;
-  if(fresh.length) await ripeAdd(ripeTally,k,fresh);
+  if(!fresh.length) return;
+  const low=await findDropped(k,fresh); dropN+=low.length;
+  await ripeAdd(ripeTally,k,fresh.filter(d=>!low.includes(d)));
 }
 
 /* ---------- fruit size from a reference of known length in the same photo ---------- */
@@ -429,7 +452,7 @@ $('file').onchange = e => {
 };
 
 async function startCounting(k, src, url){
-  crop = CROPS[k]; ripeTally={}; measureReset(); $('measure').style.display='none';
+  crop = CROPS[k]; ripeTally={}; dropN=0; measureReset(); $('measure').style.display='none';
   // the whole-tree model was trained on other fruit, so it is not offered for these two
   const wt=$('fsize').querySelector('option[value="3"]'); wt.hidden=wt.disabled=crop.model==='bunch';
   const mk = crop.model||'orchard';
@@ -477,7 +500,7 @@ function stopSession(){ gen++; running=false; cancelAnimationFrame(raf); clearIn
 $('cancel').onclick = goHome;
 document.addEventListener('visibilitychange', async () => { if(!document.hidden && running && source==='camera'){ const t=stream&&stream.getVideoTracks()[0]; try{ if(!t||t.readyState!=='live') await openCamera(); else await vid.play(); }catch(e){} } });
 function progress(f){ $('prog').style.display = f==null?'none':'block'; if(f!=null) $('prog').firstElementChild.style.width=Math.round(f*100)+'%'; }
-function resetCount(){ measureReset(); $('measure').style.display='none'; ripeTally={}; frozen=null; autoCount=0; tracker.reset(); lastDet=0; total=0; peak=0; $('nTotal').textContent=0; $('nView').textContent=0; }
+function resetCount(){ measureReset(); $('measure').style.display='none'; ripeTally={}; dropN=0; frozen=null; autoCount=0; tracker.reset(); lastDet=0; total=0; peak=0; $('nTotal').textContent=0; $('nView').textContent=0; }
 
 /* ---------- saved records (IndexedDB: photo + count stay on this phone) ---------- */
 const DB={db:null,
@@ -499,14 +522,18 @@ async function finish(){
   if (frozen) total = frozen.length;
   const secs = Math.max(1, Math.round((Date.now()-t0)/1000));
   const k = cropKey();
-  let counts = ripeTally;
-  if (source==='image' && frozen){ $('mstat').textContent='Checking ripeness…'; counts={}; await ripeAdd(counts,k,frozen); }
+  let counts = ripeTally, dropped = dropN;
+  if (source==='image' && frozen){ $('mstat').textContent='Checking ripeness…'; counts={};
+    const low=await findDropped(k,frozen); dropped=low.length;
+    vctx.strokeStyle='#ff4d4d'; vctx.lineWidth=Math.max(2,view.width/320); low.forEach(d=>vctx.strokeRect(d.x,d.y,d.w,d.h));   // red = looks dropped
+    await ripeAdd(counts,k,frozen.filter(d=>!low.includes(d))); }
   const snap = await toBlob(view,'image/jpeg',.85);          // photo with boxes drawn on it
   const orig = (source==='image' && lastFile) ? lastFile : null; // the untouched photo you uploaded
   closeStream(); imgEl = (source==='image') ? imgEl : null;
   const rec = {k, size: source==='image'?sizeStats():null, ripe:$('mode').value==='color'?null:ripeInfo(k,counts), crop:crop.name, emoji:crop.emoji, block:$('block').value.trim(), total, peak, secs,
     method:({yolo:+$('fsize').value>=3?M.tree.label:M[crop.model||'orchard'].label,ai:'Generic AI',color:'Colour'})[$('mode').value], settings:{h1:+$('h1').value,h2:+$('h2').value,sat:+$('sat').value,val:+$('val').value,area:+$('area').value},
     src:source, at:Date.now(), expected:null, snap, orig, auto: frozen?autoCount:null, added: frozen?frozen.filter(d=>d.manual).length:0, removed: frozen?Math.max(0,autoCount-(frozen.filter(d=>!d.manual).length)):0};
+  if (dropped){ rec.dropped=Math.min(dropped,total); rec.totalAll=total; rec.droppedOut=localStorage.getItem('dropOut')==='1'; if(rec.droppedOut) rec.total=total-rec.dropped; }
   const fix = await getFix(); if (fix) Object.assign(rec, fix);
   await dbReady; await DB.put(rec);
   const all = await DB.all(); for (const old of all.slice(40,300)) { if (old.orig) { old.orig=null; await DB.put(old); } } for (const old of all.slice(300)) await DB.del(old.id);   // keep counts for 300, full photos for the latest 40
@@ -528,7 +555,7 @@ async function showResult(r, fromHist){
   $('rSub').textContent = (r.block ? r.block+' · ' : '') + new Date(r.at).toLocaleString();
   $('rTotal').textContent = r.total; $('rLabel').textContent = 'fruit counted';
   $('rDur').textContent = fmtDur(r.secs);
-  showWeight(r); showRipe(r); showSize(r);
+  showWeight(r); showRipe(r); showSize(r); showDrop(r);
   $('rRate').textContent = r.src==='camera' && r.secs>=10 ? (r.total/r.secs*60).toFixed(1)+' /min' : '–';
   $('rPeak').textContent = r.peak; $('rMethod').textContent = r.method + (r.auto!=null && (r.added||r.removed) ? ` (auto ${r.auto}, +${r.added} −${r.removed} corrected)` : '');
   if (r.url) URL.revokeObjectURL(r.url);
@@ -557,6 +584,18 @@ function showSize(r){
   $('sMain').textContent=z.med.toFixed(1)+' cm typical';
   $('sNote').textContent=`Smallest ${z.min.toFixed(1)} cm, largest ${z.max.toFixed(1)} cm, from ${z.n} boxes. Only right for fruit about as far from the camera as the object you measured.`;
 }
+function showDrop(r){
+  $('dCard').style.display=r.dropped?'':'none'; if(!r.dropped) return;
+  $('dMain').textContent = r.dropped+' of '+r.totalAll+' look like they are on the ground';
+  $('dNote').textContent = (r.droppedOut?'They are left out of the count and weight above. ':'They are included in the count and weight above. ')+(r.src==='image'?'They have red boxes on the photo. ':'')+'Trained on one citrus orchard, so check it on yours.';
+  $('dToggle').textContent = r.droppedOut?'Include them in the count':'Leave them out of the count';
+}
+$('dToggle').onclick = async () => {
+  if(!current||!current.dropped) return;
+  current.droppedOut=!current.droppedOut; current.total=current.totalAll-(current.droppedOut?current.dropped:0);
+  localStorage.setItem('dropOut',current.droppedOut?'1':'0');
+  await DB.put(current); $('rTotal').textContent=current.total; weigh(current); showAcc(current); showDrop(current); await renderHist(current.id);
+};
 function appPost(o){ try{ if(window.ReactNativeWebView) window.ReactNativeWebView.postMessage(JSON.stringify(o)); }catch(e){} }
 function blobToB64(b){ return new Promise(res=>{ const f=new FileReader(); f.onload=()=>res(String(f.result).split(',')[1]); f.readAsDataURL(b); }); }
 function showAcc(r){
@@ -668,7 +707,7 @@ async function loopBody(){
 /* Uploaded video: step through it frame by frame, so the count does not depend on how fast the phone is. */
 function seek(t){ return new Promise(res=>{ const done=()=>{ clearTimeout(to); vid.removeEventListener('seeked',done); res(); }; const to=setTimeout(done,4000); vid.addEventListener('seeked',done); vid.currentTime=t; }); }
 async function analyseVideo(my){
-  tracker.reset(); ripeTally={}; total=0; peak=0;
+  tracker.reset(); ripeTally={}; dropN=0; total=0; peak=0;
   try{
     if (!isFinite(vid.duration)){ await seek(1e7); await seek(0); }   // screen/browser recordings report no length until seeked to the end
     const dur = vid.duration; if (my!==gen) return;
